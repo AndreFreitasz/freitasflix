@@ -8,6 +8,7 @@ Freitas+, so the app shows Freitas+. This only changes what is around it:
   - Freitas+ icons and a TV banner
   - listed on the Fire TV / Android TV home screen (leanback launcher, no touchscreen)
   - videos play in Freitas+'s web player by default (its controls work with the remote)
+  - no battery-optimization prompt (its OK button can't be reached with a TV remote)
 
 Usage: brand.py <jellyfin-android dir> <freitasflix dir>
 """
@@ -74,6 +75,11 @@ def main():
     edit(kotlin / 'settings/SettingsFragment.kt',
          lambda t: t.replace('initialSelection = VideoPlayerType.EXO_PLAYER',
                              'initialSelection = VideoPlayerType.WEB_PLAYER', 1))
+
+    # no "disable battery optimizations" prompt: it is a phone concern (audio with the screen off),
+    # and on a TV its OK button can't be reached with the remote, so the bar never goes away.
+    edit(kotlin / 'webapp/WebViewFragment.kt',
+         lambda t: t.replace('                requestNoBatteryOptimizations(webViewBinding.root)\n', '', 1))
 
 
 if __name__ == '__main__':
