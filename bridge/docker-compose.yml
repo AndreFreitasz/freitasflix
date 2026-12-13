@@ -39,6 +39,12 @@ services:
       # Importa sozinho downloads que o Radarr/Sonarr não conseguem ler pelo nome
       # (lançamentos com nome em português): segundos entre verificações, 0 desliga
       AUTO_IMPORT_INTERVAL: "120"
+      # Preparação noturna de legendas (opcional): com uma chave de API do Jellyfin
+      # (Painel > Chaves de API), a ponte extrai as legendas embutidas de madrugada
+      # para que a primeira reprodução não espere. Sem a chave, fica desligada.
+      # JELLYFIN_API_KEY: "TROQUE"
+      # SUBTITLE_PREP_HOUR: "4"       # hora de início
+      # SUBTITLE_PREP_END_HOUR: "8"   # não começa novos itens a partir desta hora
       # Quem pode baixar: admins | all | nomes separados por vírgula (ex.: andre,maria)
       ALLOW_DOWNLOAD: "admins"
       TMDB_LANGUAGE: "pt-BR"

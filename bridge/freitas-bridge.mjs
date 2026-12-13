@@ -25,6 +25,9 @@
  *   ALLOW_DOWNLOAD        admins | all | comma separated user names   (default admins)
  *   TMDB_LANGUAGE         pt-BR
  *   TMDB_REGION           BR
+ *   JELLYFIN_API_KEY      Jellyfin API key; turns on the nightly subtitle preparation
+ *   SUBTITLE_PREP_HOUR    4   (hour the night job starts)
+ *   SUBTITLE_PREP_END_HOUR  8 (no new item is started from this hour on)
  */
 
 import http from 'node:http';
@@ -38,6 +41,9 @@ export const config = {
     // seconds between checks for downloads stuck on "Unable to parse" (0 turns it off)
     autoImportInterval: Number(env.AUTO_IMPORT_INTERVAL ?? 120),
     jellyfin: trimSlash(env.JELLYFIN_URL),
+    jellyfinKey: (env.JELLYFIN_API_KEY || '').trim(),
+    subtitlePrepHour: Number(env.SUBTITLE_PREP_HOUR ?? 4),
+    subtitlePrepEndHour: Number(env.SUBTITLE_PREP_END_HOUR ?? 8),
     tmdbKey: (env.TMDB_API_KEY || '').trim(),
     tmdbBase: trimSlash(env.TMDB_BASE_URL || 'https://api.themoviedb.org/3'),
     language: env.TMDB_LANGUAGE || 'pt-BR',
@@ -1434,6 +1440,97 @@ function startAutoImport() {
     setInterval(tick, config.autoImportInterval * 1000);
 }
 
+/* ---------------- subtitle preparation ---------------- */
+
+/**
+ * The first time a file with embedded text subtitles is played, Jellyfin's ffmpeg reads
+ * the whole file to extract them. Asking for one subtitle once makes Jellyfin extract and
+ * cache all of that file's text subtitles, so the viewer never waits.
+ */
+export function embeddedTextSubtitle(item) {
+    const source = item?.MediaSources?.[0];
+    const stream = (source?.MediaStreams || []).find(s => s.Type === 'Subtitle' && s.IsTextSubtitleStream === true && s.IsExternal !== true);
+    return stream ? { mediaSourceId: source.Id, index: stream.Index } : null;
+}
+
+export function inPrepWindow(date, startHour, endHour) {
+    const h = date.getHours();
+    return h >= startHour && h < endHour;
+}
+
+async function requestSubtitle(item, sub, timeoutMs = 15 * 60 * 1000) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+        const res = await fetch(`${config.jellyfin}/Videos/${encodeURIComponent(item.Id)}/${encodeURIComponent(sub.mediaSourceId)}/Subtitles/${sub.index}/Stream.srt`, {
+            headers: { 'X-Emby-Token': config.jellyfinKey },
+            signal: ctrl.signal
+        });
+        await res.arrayBuffer(); // the SRT text itself is not needed, only the extraction it triggers
+        if (!res.ok) throw new HttpError(res.status, `${res.status}`);
+    } catch (err) {
+        if (err.name === 'AbortError') throw new HttpError(504, 'tempo esgotado');
+        throw err;
+    } finally {
+        clearTimeout(t);
+    }
+}
+
+export async function prepareSubtitles({ now = () => new Date(), done = new Set() } = {}) {
+    const result = { prepared: 0, failed: 0, skipped: 0 };
+    const headers = { 'X-Emby-Token': config.jellyfinKey };
+    const pageSize = 100;
+    for (let start = 0; ; start += pageSize) {
+        const page = await fetchJson(`${config.jellyfin}/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Fields=MediaSources&StartIndex=${start}&Limit=${pageSize}`, { headers }, 60000);
+        const items = page?.Items || [];
+        for (const item of items) {
+            const sub = done.has(item.Id) ? null : embeddedTextSubtitle(item);
+            if (!sub) {
+                result.skipped++;
+                continue;
+            }
+            if (!inPrepWindow(now(), config.subtitlePrepHour, config.subtitlePrepEndHour)) return result;
+            try {
+                await requestSubtitle(item, sub);
+                done.add(item.Id);
+                result.prepared++;
+            } catch (err) {
+                result.failed++;
+                log('preparação de legendas: falhou em', item.Name || item.Id, '—', err.message);
+            }
+        }
+        if (!items.length || start + items.length >= (page.TotalRecordCount ?? 0)) return result;
+    }
+}
+
+export function startSubtitlePrep() {
+    if (!config.jellyfinKey) {
+        log('preparação de legendas desligada: defina JELLYFIN_API_KEY');
+        return;
+    }
+    let running = false;
+    let lastRunDay = '';
+    const done = new Set();
+    const tick = async () => {
+        const now = new Date();
+        const today = now.toDateString();
+        if (running || lastRunDay === today || !inPrepWindow(now, config.subtitlePrepHour, config.subtitlePrepEndHour)) return;
+        running = true;
+        try {
+            log('preparação de legendas: começando');
+            const r = await prepareSubtitles({ done });
+            // a run cut short by the end of the window is retried the next night (done items are skipped)
+            lastRunDay = today;
+            log(`preparação de legendas: prontas=${r.prepared} falhas=${r.failed} ignoradas=${r.skipped}`);
+        } catch (err) {
+            log('preparação de legendas falhou:', err.message);
+        } finally {
+            running = false;
+        }
+    };
+    setInterval(tick, 10 * 60 * 1000);
+}
+
 /* ---------------- catalog & search ---------------- */
 
 async function sectionItems(s) {
@@ -1668,8 +1765,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
     createServer().listen(config.port, () => {
         log(`freitas-bridge na porta ${config.port}`, JSON.stringify({
-            tmdb: !!config.tmdbKey, radarr: !!config.radarr.url, sonarr: !!config.sonarr.url, prowlarr: !!config.prowlarr.url, qbittorrent: !!config.qbit.url, allowDownload: config.allowDownload
+            tmdb: !!config.tmdbKey, radarr: !!config.radarr.url, sonarr: !!config.sonarr.url, prowlarr: !!config.prowlarr.url, qbittorrent: !!config.qbit.url, allowDownload: config.allowDownload, legendas: !!config.jellyfinKey
         }));
     });
     startAutoImport();
+    startSubtitlePrep();
 }
