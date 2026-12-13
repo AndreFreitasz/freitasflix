@@ -1,5 +1,6 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { config, embeddedTextSubtitle, inPrepWindow, prepareSubtitles } from './freitas-bridge.mjs';
+import http from 'node:http';
+import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+import { config, embeddedTextSubtitle, inPrepWindow, parseHour, prepareSubtitles } from './freitas-bridge.mjs';
 
 const sub = (index, extra) => ({ Type: 'Subtitle', Index: index, ...extra });
 const withSubs = (id, msId, streams) => ({ Id: id, MediaSources: [{ Id: msId, MediaStreams: streams }] });
@@ -30,6 +31,19 @@ describe('inPrepWindow', () => {
     });
 });
 
+describe('parseHour', () => {
+    it('uses the value when numeric, the default when missing or not a valid hour', () => {
+        const warn = [];
+        expect(parseHour('5', 4, 'X', m => warn.push(m))).toBe(5);
+        expect(parseHour(undefined, 4, 'X', m => warn.push(m))).toBe(4);
+        expect(warn).toEqual([]);
+        expect(parseHour('abc', 8, 'SUBTITLE_PREP_END_HOUR', m => warn.push(m))).toBe(8);
+        expect(parseHour('25', 4, 'SUBTITLE_PREP_HOUR', m => warn.push(m))).toBe(4);
+        expect(warn).toHaveLength(2);
+        expect(warn[0]).toContain('SUBTITLE_PREP_END_HOUR');
+    });
+});
+
 describe('prepareSubtitles', () => {
     const items = [
         withSubs('A', 'a', [sub(3, { IsTextSubtitleStream: true, IsExternal: false })]),
@@ -37,40 +51,56 @@ describe('prepareSubtitles', () => {
         withSubs('C', 'c', [sub(2, { IsTextSubtitleStream: true, IsExternal: false })])
     ];
     const inWindow = () => new Date(2026, 11, 14, 5, 0);
+    let server;
     let calls;
     let failFor;
+    let hangFor;
+    let sockets;
 
-    beforeEach(() => {
-        config.jellyfin = 'http://jf';
-        config.jellyfinKey = 'k';
+    beforeEach(async () => {
         calls = [];
         failFor = null;
-        vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-            calls.push({ url: String(url), headers: init?.headers || {} });
-            if (String(url).includes('/Items?')) {
-                return new Response(JSON.stringify({ Items: items, TotalRecordCount: items.length }), { status: 200 });
+        hangFor = null;
+        sockets = new Set();
+        server = http.createServer((req, res) => {
+            calls.push({ url: req.url, headers: req.headers });
+            if (req.url.startsWith('/Items?')) {
+                res.setHeader('content-type', 'application/json');
+                res.end(JSON.stringify({ Items: items, TotalRecordCount: items.length }));
+            } else if (hangFor && req.url.includes(hangFor)) {
+                // never answers, like Jellyfin while ffmpeg is still extracting
+            } else if (failFor && req.url.includes(failFor)) {
+                res.statusCode = 500;
+                res.end('boom');
+            } else {
+                res.end('1\n00:00:01,000 --> 00:00:02,000\nOi\n');
             }
-            if (failFor && String(url).includes(failFor)) return new Response('boom', { status: 500 });
-            return new Response('1\n00:00:01,000 --> 00:00:02,000\nOi\n', { status: 200 });
-        }));
+        });
+        server.on('connection', s => sockets.add(s));
+        await new Promise(r => server.listen(0, '127.0.0.1', r));
+        config.jellyfin = `http://127.0.0.1:${server.address().port}`;
+        config.jellyfinKey = 'k';
     });
 
-    afterEach(() => {
-        vi.unstubAllGlobals();
+    afterEach(async () => {
+        for (const s of sockets) s.destroy();
+        await new Promise(r => server.close(r));
     });
 
     const subtitleUrls = () => calls.filter(c => c.url.includes('/Subtitles/')).map(c => c.url);
 
     it('requests one embedded subtitle per item', async () => {
         const result = await prepareSubtitles({ now: inWindow });
-        expect(subtitleUrls()).toEqual(['http://jf/Videos/A/a/Subtitles/3/Stream.srt', 'http://jf/Videos/C/c/Subtitles/2/Stream.srt']);
-        for (const c of calls) expect(c.headers['X-Emby-Token']).toBe('k');
+        expect(subtitleUrls()).toEqual(['/Videos/A/a/Subtitles/3/Stream.srt', '/Videos/C/c/Subtitles/2/Stream.srt']);
+        expect(calls[0].url).toBe('/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Fields=MediaSources&SortBy=SortName&StartIndex=0&Limit=100');
+        expect(calls).toHaveLength(3);
+        for (const c of calls) expect(c.headers['x-emby-token']).toBe('k');
         expect(result).toEqual({ prepared: 2, failed: 0, skipped: 1 });
     });
 
     it('skips items already done', async () => {
         await prepareSubtitles({ now: inWindow, done: new Set(['A']) });
-        expect(subtitleUrls()).toEqual(['http://jf/Videos/C/c/Subtitles/2/Stream.srt']);
+        expect(subtitleUrls()).toEqual(['/Videos/C/c/Subtitles/2/Stream.srt']);
     });
 
     it('continues after a failed item', async () => {
@@ -83,10 +113,20 @@ describe('prepareSubtitles', () => {
         expect(done.has('A')).toBe(false);
     });
 
+    it('fails an item whose request outlasts the timeout and goes on', async () => {
+        hangFor = '/Videos/A/';
+        const done = new Set();
+        const result = await prepareSubtitles({ now: inWindow, done, timeoutMs: 50 });
+        expect(result).toEqual({ prepared: 1, failed: 1, skipped: 1 });
+        expect(done.has('A')).toBe(false);
+        expect(done.has('C')).toBe(true);
+    });
+
     it('stops starting items outside the window', async () => {
         let n = 0;
         const now = () => (n++ === 0 ? new Date(2026, 11, 14, 4, 0) : new Date(2026, 11, 14, 8, 0));
-        await prepareSubtitles({ now });
-        expect(subtitleUrls()).toEqual(['http://jf/Videos/A/a/Subtitles/3/Stream.srt']);
+        const result = await prepareSubtitles({ now });
+        expect(subtitleUrls()).toEqual(['/Videos/A/a/Subtitles/3/Stream.srt']);
+        expect(result).toEqual({ prepared: 1, failed: 0, skipped: 1 });
     });
 });

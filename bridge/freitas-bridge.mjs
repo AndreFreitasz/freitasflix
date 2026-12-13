@@ -26,15 +26,25 @@
  *   TMDB_LANGUAGE         pt-BR
  *   TMDB_REGION           BR
  *   JELLYFIN_API_KEY      Jellyfin API key; turns on the nightly subtitle preparation
- *   SUBTITLE_PREP_HOUR    4   (hour the night job starts)
- *   SUBTITLE_PREP_END_HOUR  8 (no new item is started from this hour on)
+ *   SUBTITLE_PREP_HOUR    4   (hour the night job starts; local server time, set TZ)
+ *   SUBTITLE_PREP_END_HOUR  8 (no new item is started from this hour on; local server time)
  */
 
 import http from 'node:http';
+import https from 'node:https';
 import { URL } from 'node:url';
 
 const env = process.env;
 const trimSlash = s => (s || '').replace(/\/+$/, '');
+
+// an hour 0-23 from the environment; anything else falls back to the default with a warning
+export function parseHour(value, fallback, name, warn = m => console.log(new Date().toISOString(), m)) {
+    if (value === undefined || value === '') return fallback;
+    const n = Number(value);
+    if (Number.isInteger(n) && n >= 0 && n <= 23) return n;
+    warn(`${name}="${value}" não é uma hora válida (0-23); usando ${fallback}`);
+    return fallback;
+}
 
 export const config = {
     port: Number(env.PORT || 8099),
@@ -42,8 +52,8 @@ export const config = {
     autoImportInterval: Number(env.AUTO_IMPORT_INTERVAL ?? 120),
     jellyfin: trimSlash(env.JELLYFIN_URL),
     jellyfinKey: (env.JELLYFIN_API_KEY || '').trim(),
-    subtitlePrepHour: Number(env.SUBTITLE_PREP_HOUR ?? 4),
-    subtitlePrepEndHour: Number(env.SUBTITLE_PREP_END_HOUR ?? 8),
+    subtitlePrepHour: parseHour(env.SUBTITLE_PREP_HOUR, 4, 'SUBTITLE_PREP_HOUR'),
+    subtitlePrepEndHour: parseHour(env.SUBTITLE_PREP_END_HOUR, 8, 'SUBTITLE_PREP_END_HOUR'),
     tmdbKey: (env.TMDB_API_KEY || '').trim(),
     tmdbBase: trimSlash(env.TMDB_BASE_URL || 'https://api.themoviedb.org/3'),
     language: env.TMDB_LANGUAGE || 'pt-BR',
@@ -1458,30 +1468,44 @@ export function inPrepWindow(date, startHour, endHour) {
     return h >= startHour && h < endHour;
 }
 
-async function requestSubtitle(item, sub, timeoutMs = 15 * 60 * 1000) {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-        const res = await fetch(`${config.jellyfin}/Videos/${encodeURIComponent(item.Id)}/${encodeURIComponent(sub.mediaSourceId)}/Subtitles/${sub.index}/Stream.srt`, {
-            headers: { 'X-Emby-Token': config.jellyfinKey },
-            signal: ctrl.signal
+// Jellyfin sends no response headers until ffmpeg has finished extracting, which can take
+// many minutes on a big file. Node's fetch gives up after 300 s of that, so this uses node:http.
+const SUBTITLE_REQUEST_TIMEOUT_MS = 45 * 60 * 1000;
+
+function requestSubtitle(item, sub, timeoutMs = SUBTITLE_REQUEST_TIMEOUT_MS) {
+    const url = new URL(`${config.jellyfin}/Videos/${encodeURIComponent(item.Id)}/${encodeURIComponent(sub.mediaSourceId)}/Subtitles/${sub.index}/Stream.srt`);
+    const lib = url.protocol === 'https:' ? https : http;
+    return new Promise((resolve, reject) => {
+        let timer;
+        const req = lib.request(url, { method: 'GET', headers: { 'X-Emby-Token': config.jellyfinKey } }, res => {
+            res.resume(); // the SRT text itself is not needed, only the extraction it triggers
+            res.on('error', fail);
+            res.on('end', () => {
+                clearTimeout(timer);
+                if (res.statusCode >= 200 && res.statusCode < 300) resolve();
+                else reject(new HttpError(res.statusCode, `${res.statusCode}`));
+            });
         });
-        await res.arrayBuffer(); // the SRT text itself is not needed, only the extraction it triggers
-        if (!res.ok) throw new HttpError(res.status, `${res.status}`);
-    } catch (err) {
-        if (err.name === 'AbortError') throw new HttpError(504, 'tempo esgotado');
-        throw err;
-    } finally {
-        clearTimeout(t);
-    }
+        function fail(err) {
+            clearTimeout(timer);
+            reject(err);
+        }
+        timer = setTimeout(() => {
+            const err = new HttpError(504, 'tempo esgotado');
+            req.destroy();
+            reject(err);
+        }, timeoutMs);
+        req.on('error', fail);
+        req.end();
+    });
 }
 
-export async function prepareSubtitles({ now = () => new Date(), done = new Set() } = {}) {
+export async function prepareSubtitles({ now = () => new Date(), done = new Set(), timeoutMs = SUBTITLE_REQUEST_TIMEOUT_MS } = {}) {
     const result = { prepared: 0, failed: 0, skipped: 0 };
     const headers = { 'X-Emby-Token': config.jellyfinKey };
     const pageSize = 100;
     for (let start = 0; ; start += pageSize) {
-        const page = await fetchJson(`${config.jellyfin}/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Fields=MediaSources&StartIndex=${start}&Limit=${pageSize}`, { headers }, 60000);
+        const page = await fetchJson(`${config.jellyfin}/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Fields=MediaSources&SortBy=SortName&StartIndex=${start}&Limit=${pageSize}`, { headers }, 60000);
         const items = page?.Items || [];
         for (const item of items) {
             const sub = done.has(item.Id) ? null : embeddedTextSubtitle(item);
@@ -1491,12 +1515,12 @@ export async function prepareSubtitles({ now = () => new Date(), done = new Set(
             }
             if (!inPrepWindow(now(), config.subtitlePrepHour, config.subtitlePrepEndHour)) return result;
             try {
-                await requestSubtitle(item, sub);
+                await requestSubtitle(item, sub, timeoutMs);
                 done.add(item.Id);
                 result.prepared++;
             } catch (err) {
                 result.failed++;
-                log('preparação de legendas: falhou em', item.Name || item.Id, '—', err.message);
+                log('preparação de legendas: falhou em', item.Name || item.Id, '—', err.message, err.cause?.code || err.code || err.cause?.message || '');
             }
         }
         if (!items.length || start + items.length >= (page.TotalRecordCount ?? 0)) return result;

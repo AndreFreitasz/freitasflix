@@ -16,6 +16,8 @@ services:
       - /DATA/AppData/freitas-bridge:/app
     environment:
       PORT: "8099"
+      # fuso do servidor: SUBTITLE_PREP_HOUR / SUBTITLE_PREP_END_HOUR usam a hora local
+      TZ: "America/Sao_Paulo"
       # Jellyfin (para conferir quem está logado no Freitas+)
       JELLYFIN_URL: "http://192.168.1.250:8097"
       # TMDB: chave da API (v3) ou o token de leitura (v4)
@@ -43,8 +45,8 @@ services:
       # (Painel > Chaves de API), a ponte extrai as legendas embutidas de madrugada
       # para que a primeira reprodução não espere. Sem a chave, fica desligada.
       # JELLYFIN_API_KEY: "TROQUE"
-      # SUBTITLE_PREP_HOUR: "4"       # hora de início
-      # SUBTITLE_PREP_END_HOUR: "8"   # não começa novos itens a partir desta hora
+      # SUBTITLE_PREP_HOUR: "4"       # hora de início (hora local, veja TZ)
+      # SUBTITLE_PREP_END_HOUR: "8"   # não começa novos itens a partir desta hora (hora local)
       # Quem pode baixar: admins | all | nomes separados por vírgula (ex.: andre,maria)
       ALLOW_DOWNLOAD: "admins"
       TMDB_LANGUAGE: "pt-BR"
