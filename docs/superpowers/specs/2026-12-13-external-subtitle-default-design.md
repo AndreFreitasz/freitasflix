@@ -1,4 +1,4 @@
-# Legenda externa em português como padrão — design curto
+# Legendas: externa em português como padrão + preparação noturna — design curto
 
 ## Intenção
 A família assiste legendado. Hoje, quando ninguém escolhe a legenda, quem decide é o
@@ -16,9 +16,21 @@ em português quando existir uma**, o que também resolve a demora.
 - Igual na TV Samsung, na Fire TV e no celular (todos usam o mesmo player web).
 - A página do título mostra, no seletor de legenda, a legenda que de fato vai tocar.
 
+- **Preparar as legendas internas antes** (opção C, aprovada após o teste de
+  13/12): toda madrugada, a ponte pede ao Jellyfin as legendas internas de texto de
+  cada filme/episódio, para que a extração (que lê o arquivo inteiro pelo USB) já
+  tenha acontecido quando alguém for assistir.
+
+## Evidência (teste de 13/12)
+House of the Dragon S01E05 (WEB-DL 2160p, sem legenda externa): ao pedir uma legenda
+interna, o Jellyfin extraiu as 12 legendas de texto do arquivo numa só leitura
+(`SubtitleEncoder: ffmpeg subtitle extraction completed ... /config/data/data/subtitles/...`)
+e só então a legenda apareceu. Ao reabrir, foi instantâneo (cache do servidor). Ou seja,
+a demora é a primeira extração, e pedir **uma** legenda interna prepara **todas**.
+
 ## Não-objetivos
-- Pré-extrair legendas internas no servidor (opção C, descartada por ora).
 - Mudar as preferências de legenda do usuário no Jellyfin.
+- Preparar legendas de imagem (PGS/VobSub): não são extraídas como texto.
 
 ## Anti-objetivos (seria falha mesmo "funcionando")
 - Passar por cima de uma escolha feita à mão: se a pessoa escolheu uma legenda (ou
@@ -36,6 +48,17 @@ Ao começar a tocar um item:
 "Português" = código de idioma `pt`, `pt-BR`, `pt-PT`, `por`, `pob`, `ptb` (sem
 diferenciar maiúsculas).
 
+## Preparação noturna (C)
+- Janela: começa às 4h (depois da geração de quadros das 3h) e não começa itens novos
+  depois das 8h; horários configuráveis (`SUBTITLE_PREP_HOUR`, `SUBTITLE_PREP_END_HOUR`).
+- Um item por vez (o gargalo é o HD USB). Para cada filme/episódio com legenda interna
+  de texto, pede essa legenda ao Jellyfin (`/Videos/{id}/{fonte}/Subtitles/{índice}/Stream.srt`);
+  já preparados respondem do cache, rápido. Itens já confirmados na noite anterior são
+  pulados (memória da ponte).
+- Precisa de uma chave de API do Jellyfin (`JELLYFIN_API_KEY`); sem ela, a preparação
+  fica desligada e a ponte avisa uma vez no log.
+- Falha em um item não para os outros; registra no log.
+
 ## Abordagens consideradas
 - **A. O Freitas+ escolhe ao dar play (escolhida).** Uma função pura
   `preferredSubtitleIndex(streams)` + um ponto único no player
@@ -44,7 +67,8 @@ diferenciar maiúsculas).
   mostrar a legenda certa.
 - B. Ajustar preferências do usuário no Jellyfin: o servidor respeita a marcação
   "padrão" de dentro do arquivo, então a externa seguiria perdendo. Descartada.
-- C. A + pré-extração das internas pela ponte após o download. Mais custo; adiada.
+- C. A + pré-extração das internas pela ponte. **Escolhida junto com A** depois do teste:
+  sem ela, títulos sem legenda externa continuariam demorando na primeira vez.
 
 ## Decisões deixadas ao construtor
 - Onde exatamente pendurar a função (arquivo novo em `src/apps/freitas/` reutilizado
