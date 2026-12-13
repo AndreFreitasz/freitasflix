@@ -7,6 +7,7 @@ import actionSheet from 'components/actionSheet/actionSheet';
 
 import type { PlayTracks } from '../playback';
 import { useItemDetails } from '../ratings';
+import { preferredExternalSubtitle } from '../subtitles';
 import { languageName } from '../utils';
 import { Icon } from './Icons';
 
@@ -84,7 +85,7 @@ export function useTrackSelection(target?: BaseItemDto | null) {
     const audioTracks = (source?.MediaStreams || []).filter(s => s.Type === 'Audio');
     const subtitleTracks = (source?.MediaStreams || []).filter(s => s.Type === 'Subtitle');
     const audioIndex = audio ?? source?.DefaultAudioStreamIndex ?? audioTracks[0]?.Index ?? undefined;
-    const subtitleIndex = subtitle ?? source?.DefaultSubtitleStreamIndex ?? -1;
+    const subtitleIndex = subtitle ?? preferredExternalSubtitle(source?.MediaStreams) ?? source?.DefaultSubtitleStreamIndex ?? -1;
 
     const pickSource = useCallback((id: string) => {
         setSourceId(id);

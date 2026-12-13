@@ -27,6 +27,7 @@ import { getItemBackdropImageUrl } from '../../utils/jellyfin-apiclient/backdrop
 import { PlayerEvent } from 'apps/legacy/features/playback/constants/playerEvent';
 import { bindMediaSegmentManager } from 'apps/legacy/features/playback/utils/mediaSegmentManager';
 import { bindMediaSessionSubscriber } from 'apps/legacy/features/playback/utils/mediaSessionSubscriber';
+import { resolveSubtitleIndex } from 'apps/freitas/subtitles';
 import { AppFeature } from 'constants/appFeature';
 import { PluginType } from 'constants/pluginType';
 import { TICKS_PER_SECOND } from 'constants/time';
@@ -2728,6 +2729,13 @@ export class PlaybackManager {
                 }
                 if (trackOptions.DefaultSubtitleStreamIndex != null) {
                     options.subtitleStreamIndex = trackOptions.DefaultSubtitleStreamIndex;
+                    isIdFallbackNeeded = true;
+                }
+
+                // External subtitles open instantly; embedded ones make the server read the whole file.
+                const resolvedSubtitleIndex = resolveSubtitleIndex(playOptions.subtitleStreamIndex, trackOptions.DefaultSubtitleStreamIndex, mediaStreams);
+                if (resolvedSubtitleIndex != null && resolvedSubtitleIndex !== options.subtitleStreamIndex) {
+                    options.subtitleStreamIndex = resolvedSubtitleIndex;
                     isIdFallbackNeeded = true;
                 }
 
