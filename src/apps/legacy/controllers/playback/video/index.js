@@ -1851,7 +1851,14 @@ export default function (view) {
     let lastPointerDown = 0;
     /* eslint-disable-next-line compat/compat */
     dom.addEventListener(view, window.PointerEvent ? 'pointerdown' : 'click', function (e) {
-        if (dom.parentWithClass(e.target, ['videoOsdBottom', 'upNextContainer'])) {
+        // Freitas+: a tap on the next-episode card goes straight to its buttons. Showing the
+        // OSD here made iOS Safari drop the tap (it treats a tap that reveals content as a
+        // hover), so the user had to tap twice.
+        if (dom.parentWithClass(e.target, 'upNextContainer')) {
+            return;
+        }
+
+        if (dom.parentWithClass(e.target, 'videoOsdBottom')) {
             showOsd();
             return;
         }

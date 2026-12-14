@@ -127,8 +127,11 @@
         font-size: 1.25em;
     }
 
-    &:hover {
-        background: rgba(255, 255, 255, 0.18);
+    // hover only where there is a real pointer: on iOS a hover style sticks after a tap
+    @media (hover: hover) {
+        &:hover {
+            background: rgba(255, 255, 255, 0.18);
+        }
     }
 
     // TV remote / keyboard focus
@@ -145,8 +148,11 @@
     background: var(--fp-purple-dark, #7c3aed);
     border-color: rgba(255, 255, 255, 0.25);
 
-    &:hover {
-        background: var(--fp-purple, #8b5cf6);
+    // hover only where there is a real pointer: on iOS a hover style sticks after a tap
+    @media (hover: hover) {
+        &:hover {
+            background: var(--fp-purple, #8b5cf6);
+        }
     }
 
     &:focus,

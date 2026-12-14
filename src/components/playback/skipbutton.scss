@@ -35,8 +35,11 @@
     cursor: pointer;
     pointer-events: auto;
 
-    &:hover {
-        background: rgba(48, 42, 66, 0.72);
+    // hover only where there is a real pointer: on iOS a hover style sticks after a tap
+    @media (hover: hover) {
+        &:hover {
+            background: rgba(48, 42, 66, 0.72);
+        }
     }
 
     // TV remote / keyboard focus: solid purple capsule, slightly larger
