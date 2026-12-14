@@ -8,10 +8,10 @@ export const DEFAULT_COLOR_SCHEME: ColorSystemOptions = {
     palette: {
         mode: 'dark',
         primary: {
-            main: '#00a4dc'
+            main: '#8b5cf6'
         },
         secondary: {
-            main: '#00a4dc'
+            main: '#8b5cf6'
         },
         background: {
             default: '#101010',
