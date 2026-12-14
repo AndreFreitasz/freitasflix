@@ -15,31 +15,40 @@ import '../../styles/flexstyles.scss';
 const transitionEndEventName = dom.whichTransitionEvent();
 
 function getHtml() {
+    // Freitas+: glass card with the next episode's picture, in the app's purple palette
     let html = '';
 
-    html += '<div class="flex flex-direction-column flex-grow">';
+    html += '<div class="upNextDialog-card">';
 
-    html += '<h2 class="upNextDialog-nextVideoText" style="margin:.25em 0;">&nbsp;</h2>';
+    html += '<div class="upNextDialog-thumb hide"><img class="upNextDialog-thumbImg" alt="" loading="lazy" /></div>';
 
-    html += '<h3 class="upNextDialog-title" style="margin:.25em 0 .5em;"></h3>';
+    html += '<div class="upNextDialog-body">';
+
+    html += '<h2 class="upNextDialog-nextVideoText">&nbsp;</h2>';
+
+    html += '<h3 class="upNextDialog-title"></h3>';
 
     html += '<div class="flex flex-direction-row upNextDialog-mediainfo">';
     html += '</div>';
 
-    html += '<div class="flex flex-direction-row upNextDialog-buttons" style="margin-top:1em;">';
+    html += '<div class="flex flex-direction-row upNextDialog-buttons">';
 
-    html += '<button type="button" is="emby-button" class="raised raised-mini btnStartNow upNextDialog-button">';
+    html += '<button type="button" is="emby-button" class="btnStartNow upNextDialog-button upNextDialog-button--primary">';
+    html += '<span class="material-icons play_arrow" aria-hidden="true"></span>';
     html += globalize.translate('HeaderStartNow');
     html += '</button>';
 
-    html += '<button type="button" is="emby-button" class="raised raised-mini btnHide upNextDialog-button">';
+    html += '<button type="button" is="emby-button" class="btnHide upNextDialog-button">';
     html += globalize.translate('Hide');
     html += '</button>';
 
     // buttons
     html += '</div>';
 
-    // main
+    // body
+    html += '</div>';
+
+    // card
     html += '</div>';
 
     return html;
@@ -88,6 +97,18 @@ function fillItem(item) {
     }
 
     elem.querySelector('.upNextDialog-title').innerText = title || '';
+
+    const imageTag = item.ImageTags?.Primary;
+    const thumb = elem.querySelector('.upNextDialog-thumb');
+    if (imageTag && thumb) {
+        const apiClient = ServerConnections.getApiClient(item);
+        thumb.querySelector('img').src = apiClient.getScaledImageUrl(item.Id, {
+            type: 'Primary',
+            maxWidth: 480,
+            tag: imageTag
+        });
+        thumb.classList.remove('hide');
+    }
 
     instance.itemType = item.Type;
 
