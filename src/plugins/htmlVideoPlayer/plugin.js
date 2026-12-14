@@ -1846,9 +1846,8 @@ export class HtmlVideoPlayer {
                 videoElement.addEventListener('click', this.onClick);
                 videoElement.addEventListener('dblclick', this.onDblClick);
                 videoElement.addEventListener('waiting', this.onWaiting);
-                if (options.backdropUrl) {
-                    videoElement.poster = options.backdropUrl;
-                }
+                // Freitas+: no title artwork behind the video while it loads; the
+                // screen stays black with only the Freitas+ loading mark on top
 
                 document.body.insertBefore(playerDlg, document.body.firstChild);
                 this.#videoDialog = playerDlg;
@@ -1892,10 +1891,8 @@ export class HtmlVideoPlayer {
             }
 
             const videoElement = dlg.querySelector('video');
-            if (options.backdropUrl) {
-                // update backdrop image
-                videoElement.poster = options.backdropUrl;
-            }
+            // Freitas+: no title artwork while the next video loads (see createMediaElement)
+            videoElement.removeAttribute('poster');
 
             return Promise.resolve(videoElement);
         }
