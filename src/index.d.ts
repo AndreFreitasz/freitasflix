@@ -15,3 +15,9 @@ declare module '*.svg' {
     const value: string;
     export default value;
 }
+
+declare module '*.mp4' {
+    // video imports are handled by the bundler (asset/resource)
+    const value: string;
+    export default value;
+}
