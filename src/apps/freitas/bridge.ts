@@ -120,6 +120,8 @@ export interface CatalogItem {
     ongoing?: boolean
 }
 
+export type WatchlistItem = CatalogItem & { addedAt: string };
+
 export interface SeasonProgress {
     number: number
     name: string
@@ -336,6 +338,74 @@ export function useCatalogSearch(query: string) {
         retry: false,
         staleTime: 5 * 60 * 1000,
         placeholderData: prev => prev
+    });
+}
+
+/* ---------- watchlist ---------- */
+
+export function useWatchlist() {
+    const { api, userId, enabled } = useBridgeCtx();
+    return useQuery({
+        queryKey: [ 'freitas', 'bridge', userId, 'watchlist' ],
+        queryFn: ({ signal }) => bridgeFetch<{ migrated: boolean, items: WatchlistItem[] }>(api!, '/api/watchlist', {}, signal),
+        enabled,
+        retry: 1,
+        staleTime: 30 * 1000
+    });
+}
+
+/** Keys ("movie:<tmdbId>" / "tv:<tmdbId>") of everything on the Watchlist. */
+export function useWatchlistIds() {
+    const { api, userId, enabled } = useBridgeCtx();
+    return useQuery({
+        queryKey: [ 'freitas', 'bridge', userId, 'watchlist-ids' ],
+        queryFn: async ({ signal }) => (await bridgeFetch<{ ids: string[] }>(api!, '/api/watchlist/ids', {}, signal)).ids,
+        enabled,
+        retry: 1,
+        staleTime: 60 * 1000
+    });
+}
+
+export function useToggleWatchlist() {
+    const { api, userId } = useBridgeCtx();
+    const qc = useQueryClient();
+    const idsKey = [ 'freitas', 'bridge', userId, 'watchlist-ids' ];
+    return useMutation({
+        mutationFn: (v: { type: MediaKind, tmdbId: number, on: boolean }) => bridgeFetch<{ on: boolean }>(api!, '/api/watchlist', {
+            method: 'POST',
+            body: JSON.stringify(v)
+        }),
+        onMutate: async v => {
+            await qc.cancelQueries({ queryKey: idsKey });
+            const previous = qc.getQueryData<string[]>(idsKey);
+            const key = `${v.type}:${v.tmdbId}`;
+            const rest = (previous || []).filter(id => id !== key);
+            qc.setQueryData<string[]>(idsKey, v.on ? [ ...rest, key ] : rest);
+            return { previous };
+        },
+        onError: (_err, _v, ctx) => {
+            if (ctx?.previous) qc.setQueryData(idsKey, ctx.previous);
+        },
+        onSettled: () => {
+            void qc.invalidateQueries({ queryKey: idsKey });
+            void qc.invalidateQueries({ queryKey: [ 'freitas', 'bridge', userId, 'watchlist' ] });
+        }
+    });
+}
+
+/** One-time copy of Minha lista + favorites into the bridge Watchlist. */
+export function useImportWatchlist() {
+    const { api, userId } = useBridgeCtx();
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: (items: { type: MediaKind, tmdbId: number }[]) => bridgeFetch<{ added: number }>(api!, '/api/watchlist/import', {
+            method: 'POST',
+            body: JSON.stringify({ items })
+        }),
+        onSettled: () => {
+            void qc.invalidateQueries({ queryKey: [ 'freitas', 'bridge', userId, 'watchlist-ids' ] });
+            void qc.invalidateQueries({ queryKey: [ 'freitas', 'bridge', userId, 'watchlist' ] });
+        }
     });
 }
 
