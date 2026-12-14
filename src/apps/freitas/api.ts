@@ -21,10 +21,11 @@ export const CARD_FIELDS: ItemFields[] = [
     ItemFields.DateCreated,
     ItemFields.PrimaryImageAspectRatio,
     ItemFields.Overview,
-    ItemFields.ChildCount,
-    // the Watchlist (+ button, migration) identifies titles by their TMDB id
-    ItemFields.ProviderIds
+    ItemFields.ChildCount
 ];
+
+/** Where the Watchlist (+ button, migration) needs a title's TMDB id (see tmdbRefOf). */
+const WITH_PROVIDER_IDS: ItemFields[] = [ ...CARD_FIELDS, ItemFields.ProviderIds ];
 
 const VIDEO_TYPES: BaseItemKind[] = [ BaseItemKind.Movie, BaseItemKind.Series ];
 const MY_LIST_NAME = 'Minha lista';
@@ -64,7 +65,7 @@ export function useHeroItems(parentId?: string) {
                 imageTypes: [ ImageType.Backdrop ],
                 sortBy: [ ItemSortBy.DateCreated ],
                 sortOrder: [ SortOrder.Descending ],
-                fields: CARD_FIELDS,
+                fields: WITH_PROVIDER_IDS,
                 enableUserData: true,
                 limit: 5
             }, { signal });
@@ -221,6 +222,19 @@ export function useFavoriteItems() {
     });
 }
 
+/** All favorites (no small limit) with their TMDB ids; used only by the one-time Watchlist migration. */
+export async function fetchMigrationFavorites(api: Api, userId?: string): Promise<BaseItemDto[]> {
+    const res = await getLibraryApi(api).getItems({
+        userId,
+        includeItemTypes: [ BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Episode ],
+        recursive: true,
+        isFavorite: true,
+        fields: [ ItemFields.ProviderIds ],
+        enableUserData: true
+    });
+    return res.data.Items || [];
+}
+
 /** The series of the given episodes (with ProviderIds and UserData), for the Watchlist migration. */
 export async function fetchSeriesOfEpisodes(api: Api, userId: string | undefined, episodes: BaseItemDto[]): Promise<BaseItemDto[]> {
     const ids = [ ...new Set(episodes.map(e => e.SeriesId).filter((id): id is string => !!id)) ];
@@ -246,18 +260,20 @@ async function findMyList(api: Api, userId?: string) {
     return (res.data.Items || []).find(p => p.Name === MY_LIST_NAME);
 }
 
+export async function fetchMyList(api: Api, userId?: string) {
+    const list = await findMyList(api, userId);
+    if (!list?.Id) return { playlistId: undefined as string | undefined, items: [] as BaseItemDto[] };
+    const res = await getPlaylistApi(api).getPlaylistItems({
+        playlistId: list.Id, userId, fields: WITH_PROVIDER_IDS, enableUserData: true
+    });
+    return { playlistId: list.Id, items: res.data.Items || [] };
+}
+
 export function useMyList() {
     const { api, userId, enabled } = useCtx();
     return useQuery({
         queryKey: [ 'freitas', userId, 'mylist' ],
-        queryFn: async () => {
-            const list = await findMyList(api!, userId);
-            if (!list?.Id) return { playlistId: undefined as string | undefined, items: [] as BaseItemDto[] };
-            const res = await getPlaylistApi(api!).getPlaylistItems({
-                playlistId: list.Id, userId, fields: CARD_FIELDS, enableUserData: true
-            });
-            return { playlistId: list.Id, items: res.data.Items || [] };
-        },
+        queryFn: () => fetchMyList(api!, userId),
         enabled
     });
 }
@@ -424,7 +440,7 @@ export function useExtras(itemId?: string) {
 }
 
 export const TITLE_FIELDS: ItemFields[] = [
-    ...CARD_FIELDS,
+    ...WITH_PROVIDER_IDS,
     ItemFields.People,
     ItemFields.Studios,
     ItemFields.MediaSources,

@@ -87,15 +87,22 @@ class HttpError extends Error {
 }
 
 const cache = new Map();
-async function cached(key, ttlMs, fn) {
+/** TTL cache that also shares the in-flight promise, so concurrent callers fire fn once. */
+export function cached(key, ttlMs, fn) {
     const hit = cache.get(key);
-    if (hit && hit.exp > Date.now()) return hit.value;
-    const value = await fn();
-    cache.set(key, { value, exp: Date.now() + ttlMs });
+    if (hit && hit.exp > Date.now()) return hit.promise;
+    const promise = Promise.resolve().then(fn);
+    const entry = { promise, exp: Date.now() + ttlMs };
+    cache.set(key, entry);
+    promise.then(() => {
+        entry.exp = Date.now() + ttlMs;
+    }, () => {
+        if (cache.get(key) === entry) cache.delete(key);
+    });
     if (cache.size > 2000) {
         for (const [k, v] of cache) if (v.exp < Date.now()) cache.delete(k);
     }
-    return value;
+    return promise;
 }
 
 /** Runs at most n async jobs at once (TMDB allows ~40 requests/s; be polite). */
@@ -1704,8 +1711,9 @@ export function createWatchlistStore(file) {
                 }
                 data = { users };
             } catch (err) {
-                log(`watchlist: arquivo inválido (${err.message}); guardado em ${file}.bad e começando vazio`);
-                await fs.rename(file, file + '.bad').catch(e => log(`watchlist: não consegui renomear para ${file}.bad:`, e.message));
+                const bad = `${file}.bad-${Date.now()}`;
+                log(`watchlist: arquivo inválido (${err.message}); guardado em ${bad} e começando vazio`);
+                await fs.rename(file, bad).catch(e => log(`watchlist: não consegui renomear para ${bad}:`, e.message));
                 data = { users: {} };
             }
         },
@@ -1745,7 +1753,13 @@ export function createWatchlistStore(file) {
             const run = async () => {
                 if (loadFailed) throw new HttpError(503, 'Watchlist indisponível: não foi possível ler o arquivo no servidor.');
                 const tmp = file + '.tmp';
-                await fs.writeFile(tmp, JSON.stringify(data, null, 2));
+                const fh = await fs.open(tmp, 'w');
+                try {
+                    await fh.writeFile(JSON.stringify(data, null, 2));
+                    await fh.sync();
+                } finally {
+                    await fh.close();
+                }
                 await fs.rename(tmp, file);
             };
             const next = chain.then(run, run);
@@ -1763,7 +1777,7 @@ export function shouldPrune(entry, userData, state) {
     return true;
 }
 
-export async function assembleWatchlist(entries, { lookup, decorate: decorateItems, userData }) {
+export async function assembleWatchlist(entries, { lookup, decorate: decorateItems, userData, lastPlayed }) {
     const found = (await Promise.all(entries.map(async e => {
         try {
             const item = await lookup(e.type, e.tmdbId);
@@ -1778,7 +1792,17 @@ export async function assembleWatchlist(entries, { lookup, decorate: decorateIte
     const items = [];
     const prune = [];
     for (const it of decorated) {
-        if (it.jellyfinId && shouldPrune(it, data.get(it.jellyfinId), it)) prune.push({ type: it.type, tmdbId: it.tmdbId });
+        let ud = data.get(it.jellyfinId);
+        // Jellyfin leaves LastPlayedDate empty on Series; fall back to the latest played episode.
+        if (lastPlayed && it.type === 'tv' && ud?.Played === true && !ud.LastPlayedDate && it.state === 'library' && it.ongoing === false) {
+            try {
+                const d = await lastPlayed(it.jellyfinId);
+                if (d) ud = { ...ud, LastPlayedDate: d };
+            } catch (err) {
+                log('watchlist: não consegui a última reprodução da série, nada removido:', err.message);
+            }
+        }
+        if (it.jellyfinId && shouldPrune(it, ud, it)) prune.push({ type: it.type, tmdbId: it.tmdbId });
         else items.push(it);
     }
     return { items, prune };
@@ -1796,11 +1820,21 @@ async function jellyfinUserData(user, ids) {
     return out;
 }
 
+async function jellyfinLastPlayed(user, seriesId) {
+    const qs = new URLSearchParams({
+        ParentId: seriesId, userId: user.id, Recursive: 'true', IncludeItemTypes: 'Episode', IsPlayed: 'true',
+        SortBy: 'DatePlayed', SortOrder: 'Descending', Limit: '1', EnableUserData: 'true', EnableImages: 'false'
+    });
+    const r = await fetchJson(`${config.jellyfin}/Items?${qs}`, { headers: jellyfinAuth(user.token) }, 15000);
+    return r?.Items?.[0]?.UserData?.LastPlayedDate || null;
+}
+
 async function getWatchlist(user) {
     const { migrated, items: entries } = watchlist.entries(user.id);
     const ctx = await stateContext(user);
     const { items, prune } = await assembleWatchlist(entries, {
-        lookup: byTmdbId,
+        lookup: (t, id) => tmdbLimit(() => byTmdbId(t, id)),
+        lastPlayed: id => jellyfinLastPlayed(user, id),
         decorate: list => decorate(user, list, ctx),
         userData: async ids => {
             try {

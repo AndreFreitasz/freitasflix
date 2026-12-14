@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { assembleWatchlist, config, createWatchlistStore, embeddedTextSubtitle, inPrepWindow, parseHour, prepareSubtitles, shouldPrune } from './freitas-bridge.mjs';
+import { assembleWatchlist, cached, config, createWatchlistStore, embeddedTextSubtitle, inPrepWindow, parseHour, prepareSubtitles, shouldPrune } from './freitas-bridge.mjs';
 
 const sub = (index, extra) => ({ Type: 'Subtitle', Index: index, ...extra });
 const withSubs = (id, msId, streams) => ({ Id: id, MediaSources: [{ Id: msId, MediaStreams: streams }] });
@@ -177,7 +177,9 @@ describe('watchlist store', () => {
         const s = createWatchlistStore(file);
         await s.load();
         expect(s.entries('u1')).toEqual({ migrated: false, items: [] });
-        expect(await fs.readFile(file + '.bad', 'utf8')).toBe('{oops');
+        const bad = (await fs.readdir(path.dirname(file))).filter(n => n.startsWith('watchlist.json.bad-'));
+        expect(bad).toHaveLength(1);
+        expect(await fs.readFile(path.join(path.dirname(file), bad[0]), 'utf8')).toBe('{oops');
     });
 
     it('serializes concurrent saves', async () => {
@@ -273,5 +275,64 @@ describe('assembleWatchlist', () => {
         expect(out.items[0].addedAt).toBe('2026-03-01T00:00:00.000Z');
         expect(out.prune).toEqual([ { type: 'movie', tmdbId: 1 } ]);
         expect(calls).toEqual([ [ 'J1' ] ]);
+    });
+});
+
+describe('assembleWatchlist lastPlayed for series', () => {
+    const addedAt = '2026-03-01T00:00:00.000Z';
+    const run = async (entries, ud, lastPlayed, state = { state: 'library', ongoing: false }) => {
+        const asked = [];
+        const out = await assembleWatchlist(entries, {
+            lookup: async (type, id) => ({ type, tmdbId: id }),
+            decorate: async items => items.map(i => ({ ...i, ...state, jellyfinId: 'J' + i.tmdbId })),
+            userData: async () => new Map(Object.entries(ud)),
+            lastPlayed: async id => { asked.push(id); return lastPlayed; }
+        });
+        return { out, asked };
+    };
+    const tv = [ { type: 'tv', tmdbId: 1, addedAt } ];
+    it('prunes a finished series when its last episode was played after adding', async () => {
+        const { out, asked } = await run(tv, { J1: { Played: true } }, '2026-03-05T00:00:00.000Z');
+        expect(out.prune).toEqual([ { type: 'tv', tmdbId: 1 } ]);
+        expect(asked).toEqual([ 'J1' ]);
+    });
+    it('keeps it when the last episode was played before adding', async () => {
+        const { out } = await run(tv, { J1: { Played: true } }, '2026-02-01T00:00:00.000Z');
+        expect(out.prune).toEqual([]);
+        expect(out.items).toHaveLength(1);
+    });
+    it('keeps it when lastPlayed fails or returns nothing', async () => {
+        expect((await run(tv, { J1: { Played: true } }, null)).out.prune).toEqual([]);
+        const out = await assembleWatchlist(tv, {
+            lookup: async (type, id) => ({ type, tmdbId: id }),
+            decorate: async items => items.map(i => ({ ...i, state: 'library', ongoing: false, jellyfinId: 'J1' })),
+            userData: async () => new Map([ [ 'J1', { Played: true } ] ]),
+            lastPlayed: async () => { throw new Error('boom'); }
+        });
+        expect(out.prune).toEqual([]);
+    });
+    it('does not call lastPlayed for movies, series with a date, ongoing or unplayed', async () => {
+        expect((await run([ { type: 'movie', tmdbId: 1, addedAt } ], { J1: { Played: true } }, '2026-03-05T00:00:00.000Z')).asked).toEqual([]);
+        expect((await run(tv, { J1: { Played: true, LastPlayedDate: '2026-03-05T00:00:00.000Z' } }, null)).asked).toEqual([]);
+        expect((await run(tv, { J1: { Played: true } }, null, { state: 'library', ongoing: true })).asked).toEqual([]);
+        expect((await run(tv, { J1: { Played: false } }, null)).asked).toEqual([]);
+    });
+});
+
+describe('cached', () => {
+    it('shares the in-flight promise between concurrent callers', async () => {
+        let calls = 0;
+        const fn = async () => { calls++; await new Promise(r => setTimeout(r, 20)); return 'v'; };
+        const [ a, b ] = await Promise.all([ cached('k-share', 1000, fn), cached('k-share', 1000, fn) ]);
+        expect([ a, b, calls ]).toEqual([ 'v', 'v', 1 ]);
+        expect(await cached('k-share', 1000, fn)).toBe('v');
+        expect(calls).toBe(1);
+    });
+    it('does not keep a rejection', async () => {
+        let calls = 0;
+        const fn = async () => { calls++; if (calls === 1) throw new Error('x'); return 'ok'; };
+        await expect(cached('k-rej', 1000, fn)).rejects.toThrow('x');
+        expect(await cached('k-rej', 1000, fn)).toBe('ok');
+        expect(calls).toBe(2);
     });
 });

@@ -7,6 +7,8 @@ import { appRouter } from 'components/router/appRouter';
 import { useApi } from 'hooks/useApi';
 
 import {
+    fetchMigrationFavorites,
+    fetchMyList,
     fetchSeriesOfEpisodes,
     useContinueWatching,
     useFavoriteItems,
@@ -126,30 +128,29 @@ const FavoritesTab: FC = () => {
 
 const WatchlistTab: FC = () => {
     const { api, user } = useApi();
-    const { data, isPending } = useWatchlist();
-    const { data: myList, isSuccess: myListReady } = useMyList();
-    const { data: favorites, isSuccess: favoritesReady } = useFavoriteItems();
+    const { data, isPending, isError, refetch } = useWatchlist();
     const importWatchlist = useImportWatchlist();
     const migrating = useRef(false);
 
-    // One-time copy of Minha lista + favorites (once per mount; the bridge remembers it was done)
+    // One-time copy of Minha lista + favorites (once per mount; the bridge remembers it was done).
+    // The source lists are fetched only here, so a normal visit costs no extra Jellyfin requests.
     const needsMigration = data?.migrated === false;
     const importItems = importWatchlist.mutate;
     useEffect(() => {
-        if (!needsMigration || !myListReady || !favoritesReady || migrating.current || !api) return;
+        if (!needsMigration || migrating.current || !api) return;
         migrating.current = true;
         const run = async () => {
-            const favs = favorites || [];
+            const [ myList, favs ] = await Promise.all([ fetchMyList(api, user?.Id), fetchMigrationFavorites(api, user?.Id) ]);
             const episodes = favs.filter(i => i.Type === 'Episode');
             // a favorite episode stands for its series
             const series = episodes.length ? await fetchSeriesOfEpisodes(api, user?.Id, episodes) : [];
-            const items = [ ...(myList?.items || []), ...favs.filter(i => i.Type !== 'Episode'), ...series ];
+            const items = [ ...myList.items, ...favs.filter(i => i.Type !== 'Episode'), ...series ];
             importItems(migrationRefs(items));
         };
         run().catch(() => {
             migrating.current = false;
         });
-    }, [ needsMigration, myListReady, favoritesReady, myList, favorites, api, user?.Id, importItems ]);
+    }, [ needsMigration, api, user?.Id, importItems ]);
 
     const { ready, notYet } = splitWatchlist(data?.items || []);
     const hasAny = !!data?.items.length;
@@ -172,7 +173,13 @@ const WatchlistTab: FC = () => {
                 </Row>
             )}
             <ContinueRow />
-            {!isPending && !hasAny && (
+            {isError && (
+                <p className='fp-pad fp-empty'>
+                    Não consegui carregar sua Watchlist.{' '}
+                    <button type='button' className='fp-btn-ghost' onClick={() => { void refetch(); }}>Tentar de novo</button>
+                </p>
+            )}
+            {!isPending && !isError && !hasAny && (
                 <p className='fp-pad fp-empty'>
                     Sua Watchlist está vazia. Use o + num título para guardar.
                 </p>
