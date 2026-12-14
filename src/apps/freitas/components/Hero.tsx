@@ -6,8 +6,10 @@ import layoutManager from 'components/layoutManager';
 import { useApi } from 'hooks/useApi';
 
 import { useMyList, useToggleMyList } from '../api';
+import { useBridgeMe } from '../bridge';
 import { useIsRestoring } from '../pageMemory';
 import { playItem } from '../playback';
+import { tmdbRefOf } from '../watchlist';
 import {
     backdropWidth,
     formatOfficialRating,
@@ -19,6 +21,7 @@ import {
 } from '../utils';
 import { itemUrl } from './Cards';
 import { Icon, PlayGlyph, StarGlyph } from './Icons';
+import WatchlistButton from './WatchlistButton';
 
 /** The title of a work: its logo image when available, otherwise styled type. */
 export const TitleArt: FC<{ item: BaseItemDto, level?: 'h1' | 'h2' }> = ({ item, level = 'h1' }) => {
@@ -191,6 +194,7 @@ const Hero: FC<{ items: BaseItemDto[] }> = ({ items }) => {
     const { api } = useApi();
     const { data: myList } = useMyList();
     const toggleList = useToggleMyList();
+    const { isSuccess: hasBridge } = useBridgeMe();
     const sectionRef = useRef<HTMLElement>(null);
     const touch = useRef<{ x: number, y: number } | null>(null);
 
@@ -267,6 +271,7 @@ const Hero: FC<{ items: BaseItemDto[] }> = ({ items }) => {
 
     if (!item) return <section className='fp-hero fp-hero--empty' aria-hidden='true' />;
 
+    const tmdbRef = hasBridge ? tmdbRefOf(item) : undefined;
     const backdrop = imageUrl(api, item, ImageType.Backdrop, width, 2400);
     const h = itemHue(item);
 
@@ -305,17 +310,21 @@ const Hero: FC<{ items: BaseItemDto[] }> = ({ items }) => {
                         <PlayGlyph />
                         <span>Assistir</span>
                     </button>
-                    <button
-                        type='button'
-                        className='fp-btn-round'
-                        aria-pressed={inList}
-                        data-fkey='hero:list'
-                        aria-label={inList ? 'Remover da minha lista' : 'Adicionar à minha lista'}
-                        title={inList ? 'Remover da minha lista' : 'Adicionar à minha lista'}
-                        onClick={onToggleList}
-                    >
-                        <Icon name={inList ? 'check' : 'plus'} size={22} strokeWidth={2.2} className='' />
-                    </button>
+                    {hasBridge ? (
+                        tmdbRef && <WatchlistButton type={tmdbRef.type} tmdbId={tmdbRef.tmdbId} fkey='hero:list' />
+                    ) : (
+                        <button
+                            type='button'
+                            className='fp-btn-round'
+                            aria-pressed={inList}
+                            data-fkey='hero:list'
+                            aria-label={inList ? 'Remover da minha lista' : 'Adicionar à minha lista'}
+                            title={inList ? 'Remover da minha lista' : 'Adicionar à minha lista'}
+                            onClick={onToggleList}
+                        >
+                            <Icon name={inList ? 'check' : 'plus'} size={22} strokeWidth={2.2} className='' />
+                        </button>
+                    )}
                     <a className='fp-btn-round' href={itemUrl(item)} aria-label='Mais informações' title='Mais informações' data-fkey='hero:info'>
                         <Icon name='info' size={22} className='' />
                     </a>

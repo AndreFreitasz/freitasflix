@@ -1,10 +1,13 @@
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
-import React, { type FC } from 'react';
+import React, { type FC, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { appRouter } from 'components/router/appRouter';
 
+import { useApi } from 'hooks/useApi';
+
 import {
+    fetchSeriesOfEpisodes,
     useContinueWatching,
     useFavoriteItems,
     useHeroItems,
@@ -14,9 +17,12 @@ import {
     useMyList,
     useTopRated
 } from '../api';
+import { useBridgeMe, useImportWatchlist, useWatchlist } from '../bridge';
 import { PosterCard, RankCard, Row, WideCard } from '../components/Cards';
+import { CatalogCard } from '../components/Catalog';
 import Hero from '../components/Hero';
 import FreitasPage, { SkeletonRow } from '../components/Layout';
+import { migrationRefs, splitWatchlist } from '../watchlist';
 
 function libraryRowTitle(view: BaseItemDto) {
     const name = view.Name || '';
@@ -118,14 +124,72 @@ const FavoritesTab: FC = () => {
     );
 };
 
+const WatchlistTab: FC = () => {
+    const { api, user } = useApi();
+    const { data, isPending } = useWatchlist();
+    const { data: myList, isSuccess: myListReady } = useMyList();
+    const { data: favorites, isSuccess: favoritesReady } = useFavoriteItems();
+    const importWatchlist = useImportWatchlist();
+    const migrating = useRef(false);
+
+    // One-time copy of Minha lista + favorites (once per mount; the bridge remembers it was done)
+    const needsMigration = data?.migrated === false;
+    const importItems = importWatchlist.mutate;
+    useEffect(() => {
+        if (!needsMigration || !myListReady || !favoritesReady || migrating.current || !api) return;
+        migrating.current = true;
+        const run = async () => {
+            const favs = favorites || [];
+            const episodes = favs.filter(i => i.Type === 'Episode');
+            // a favorite episode stands for its series
+            const series = episodes.length ? await fetchSeriesOfEpisodes(api, user?.Id, episodes) : [];
+            const items = [ ...(myList?.items || []), ...favs.filter(i => i.Type !== 'Episode'), ...series ];
+            importItems(migrationRefs(items));
+        };
+        run().catch(() => {
+            migrating.current = false;
+        });
+    }, [ needsMigration, myListReady, favoritesReady, myList, favorites, api, user?.Id, importItems ]);
+
+    const { ready, notYet } = splitWatchlist(data?.items || []);
+    const hasAny = !!data?.items.length;
+
+    return (
+        <main className='fp-rows fp-rows--plain'>
+            <div className='fp-pad fp-page-title'>
+                <h1>Watchlist</h1>
+                <p>O que você quer assistir, baixado ou não.</p>
+            </div>
+            {isPending && <SkeletonRow />}
+            {!!ready.length && (
+                <Row title='Para assistir'>
+                    {ready.map(item => <CatalogCard key={`${item.type}:${item.tmdbId}`} item={item} href={`#/titulo?id=${item.jellyfinId}`} />)}
+                </Row>
+            )}
+            {!!notYet.length && (
+                <Row title='Ainda não baixados'>
+                    {notYet.map(item => <CatalogCard key={`${item.type}:${item.tmdbId}`} item={item} />)}
+                </Row>
+            )}
+            <ContinueRow />
+            {!isPending && !hasAny && (
+                <p className='fp-pad fp-empty'>
+                    Sua Watchlist está vazia. Use o + num título para guardar.
+                </p>
+            )}
+        </main>
+    );
+};
+
 const Home: FC = () => {
     const [ searchParams ] = useSearchParams();
     const tab = searchParams.get('tab');
-    const isFavorites = tab === 'favoritos' || tab === '1';
+    const isFavorites = tab === 'watchlist' || tab === 'favoritos' || tab === '1';
+    const { isSuccess: hasBridge } = useBridgeMe();
 
     return (
         <FreitasPage id='freitasHomePage' title='Início'>
-            {isFavorites ? <FavoritesTab /> : <HomeTab />}
+            {isFavorites ? (hasBridge ? <WatchlistTab /> : <FavoritesTab />) : <HomeTab />}
         </FreitasPage>
     );
 };

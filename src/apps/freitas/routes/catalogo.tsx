@@ -20,6 +20,7 @@ import { TitleArt } from '../components/Hero';
 import { Icon, PlayGlyph } from '../components/Icons';
 import FreitasPage from '../components/Layout';
 import { RatingsRow } from '../components/Ratings';
+import WatchlistButton from '../components/WatchlistButton';
 import { useIsRestoring } from '../pageMemory';
 import { formatRuntime, itemHue } from '../utils';
 import { BridgeHelp } from './descobrir';
@@ -212,6 +213,7 @@ const CatalogHero: FC<HeroProps> = ({ title: t, st, canDownload, seriesOk, panel
                         </button>
                     )}
                     {isTv && canDownload && seriesOk && (st.ongoing || st.following) && <FollowButton tmdbId={t.tmdbId} following={st.following} />}
+                    <WatchlistButton type={t.type} tmdbId={t.tmdbId} />
                     {t.trailer && !layoutManager.tv && (
                         <a className='fp-btn-round' href={t.trailer} target='_blank' rel='noopener noreferrer' aria-label='Assistir trailer' title='Assistir trailer'>
                             <Icon name='trailer' size={22} className='' />

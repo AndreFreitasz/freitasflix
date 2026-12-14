@@ -64,8 +64,9 @@ const Header: FC<HeaderProps> = ({ overlay = false, inline = false }) => {
     const pageLibraryId = useSyncExternalStore(subscribe, getActive);
 
     const tab = searchParams.get('tab');
-    const isHome = location.pathname === '/home' && tab !== 'favoritos' && tab !== '1';
-    const isFavorites = location.pathname === '/home' && (tab === 'favoritos' || tab === '1');
+    const isListTab = tab === 'watchlist' || tab === 'favoritos' || tab === '1';
+    const isHome = location.pathname === '/home' && !isListTab;
+    const isFavorites = location.pathname === '/home' && isListTab;
     const isDiscover = location.pathname === '/descobrir' || location.pathname === '/catalogo';
     const currentLibraryId = searchParams.get('topParentId') || searchParams.get('parentId')
         || (location.pathname === '/biblioteca' ? searchParams.get('id') : undefined)
@@ -83,8 +84,8 @@ const Header: FC<HeaderProps> = ({ overlay = false, inline = false }) => {
                 <a className='fp-nav__item' href='#/home' aria-current={isHome ? 'page' : undefined}>
                     <Icon name='home' /><span className='fp-nav__label'>Início</span>
                 </a>
-                <a className='fp-nav__item' href='#/home?tab=favoritos' aria-current={isFavorites ? 'page' : undefined}>
-                    <Icon name='heart' /><span className='fp-nav__label'>Favoritos</span>
+                <a className='fp-nav__item' href={hasBridge ? '#/home?tab=watchlist' : '#/home?tab=favoritos'} aria-current={isFavorites ? 'page' : undefined}>
+                    <Icon name={hasBridge ? 'bookmark' : 'heart'} /><span className='fp-nav__label'>{hasBridge ? 'Watchlist' : 'Favoritos'}</span>
                 </a>
                 {hasBridge && (
                     <a className='fp-nav__item' href='#/descobrir' aria-current={isDiscover ? 'page' : undefined}>

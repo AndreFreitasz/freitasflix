@@ -27,11 +27,13 @@ import { setActiveLibrary } from '../components/Header';
 import { MetaLine, TitleArt } from '../components/Hero';
 import { Icon, PlayGlyph } from '../components/Icons';
 import { RatingsRow, TechChips } from '../components/Ratings';
+import WatchlistButton from '../components/WatchlistButton';
 import { TrackPickers, useTrackSelection } from '../components/Tracks';
 import FreitasPage from '../components/Layout';
 import { isRestoring, pageKey, useIsRestoring, usePageState } from '../pageMemory';
 import { type PlayTracks, playItem, playTrailer } from '../playback';
 import { useItemDetails } from '../ratings';
+import { tmdbRefOf } from '../watchlist';
 import {
     audioSubtitleLabel,
     backdropWidth,
@@ -383,6 +385,8 @@ interface TitleHeroProps {
 
 const TitleHero: FC<TitleHeroProps> = ({ item, playTarget, playLabel, techItem, download, noEpisodes }) => {
     const { api } = useApi();
+    const { isSuccess: hasBridge } = useBridgeMe();
+    const tmdbRef = tmdbRefOf(item);
     const backdrop = imageUrl(api, item, ImageType.Backdrop, backdropWidth(720), 2400);
     const h = itemHue(item);
     const kind = kindLabel(item);
@@ -418,8 +422,14 @@ const TitleHero: FC<TitleHeroProps> = ({ item, playTarget, playLabel, techItem, 
                 )}
                 <div className='fp-actions-row' data-nav-group=''>
                     {!noEpisodes && <PlayButton target={playTarget} label={playLabel} focusOnTv tracks={trackSel.tracks} />}
-                    <ListButton item={item} />
-                    <FavoriteButton item={item} />
+                    {hasBridge ? (
+                        tmdbRef && <WatchlistButton type={tmdbRef.type} tmdbId={tmdbRef.tmdbId} />
+                    ) : (
+                        <>
+                            <ListButton item={item} />
+                            <FavoriteButton item={item} />
+                        </>
+                    )}
                     <TrailerButton item={item} />
                     {download && <SeriesDownloadButton missing={download.missing} onClick={download.onClick} focusOnTv={noEpisodes} />}
                 </div>

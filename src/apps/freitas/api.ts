@@ -21,7 +21,9 @@ export const CARD_FIELDS: ItemFields[] = [
     ItemFields.DateCreated,
     ItemFields.PrimaryImageAspectRatio,
     ItemFields.Overview,
-    ItemFields.ChildCount
+    ItemFields.ChildCount,
+    // the Watchlist (+ button, migration) identifies titles by their TMDB id
+    ItemFields.ProviderIds
 ];
 
 const VIDEO_TYPES: BaseItemKind[] = [ BaseItemKind.Movie, BaseItemKind.Series ];
@@ -217,6 +219,19 @@ export function useFavoriteItems() {
         },
         enabled
     });
+}
+
+/** The series of the given episodes (with ProviderIds and UserData), for the Watchlist migration. */
+export async function fetchSeriesOfEpisodes(api: Api, userId: string | undefined, episodes: BaseItemDto[]): Promise<BaseItemDto[]> {
+    const ids = [ ...new Set(episodes.map(e => e.SeriesId).filter((id): id is string => !!id)) ];
+    if (!ids.length) return [];
+    const res = await getLibraryApi(api).getItems({
+        userId,
+        ids,
+        fields: [ ItemFields.ProviderIds ],
+        enableUserData: true
+    });
+    return res.data.Items || [];
 }
 
 /* ---------- "Minha lista" (a playlist kept per user) ---------- */
