@@ -5,6 +5,8 @@ import { ImageType } from '@jellyfin/sdk/lib/generated-client/models/image-type'
 import { getImageApi } from '@jellyfin/sdk/lib/utils/api/image-api';
 import type { FocusEvent } from 'react';
 
+import { focusMargins, revealDelta } from './focusScroll';
+
 const TICKS_PER_MINUTE = 600000000;
 
 type MakeUrl = (id: string, imgType: ImageType, tag?: string | null) => string;
@@ -207,20 +209,27 @@ export function audioSubtitleLabel(item?: BaseItemDto | null): string {
     return parts.join(' · ');
 }
 
+/** Nearest ancestor that scrolls vertically on its own (dialogs, panels); the page itself is not one. */
+function verticalScrollParent(el: HTMLElement): HTMLElement | null {
+    for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+        if (a.scrollHeight > a.clientHeight + 1) {
+            const oy = getComputedStyle(a).overflowY;
+            if (oy === 'auto' || oy === 'scroll') return a;
+        }
+    }
+    return null;
+}
+
 /**
- * Keeps the focused element (TV remote / keyboard) comfortably on screen:
- * horizontally inside its row and vertically below the floating header.
+ * Keeps the focused element (TV remote / keyboard) comfortably on screen: the
+ * whole element plus a margin (~10 % of the screen, see focusMargins) inside its
+ * row, inside any scrolling panel and inside the page, below the fixed header.
  */
 export function ensureVisible(el: HTMLElement, instant = false) {
     if (el.closest('.fp-header')) return;
     const behavior: ScrollBehavior = instant ? 'auto' : 'smooth';
 
-    // Hero controls: show the hero from the top
-    if (el.closest('.fp-hero')) {
-        if (window.scrollY > 0) window.scrollTo({ top: 0, behavior });
-        return;
-    }
-
+    // horizontally inside its row
     const scroller = el.closest<HTMLElement>('.fp-scroller');
     if (scroller) {
         const s = scroller.getBoundingClientRect();
@@ -233,18 +242,31 @@ export function ensureVisible(el: HTMLElement, instant = false) {
         }
     }
 
-    const header = document.querySelector('.fp-header');
-    const top = (header?.getBoundingClientRect().bottom || 0) + 56;
     const r = el.getBoundingClientRect();
-    // include the row title when the element sits in a row
+    // a card in a row brings the row title along
     const row = el.closest<HTMLElement>('.fp-row');
-    const rowTop = row ? row.getBoundingClientRect().top : r.top;
-    const bottomLimit = window.innerHeight - 32;
-    if (rowTop < top) {
-        window.scrollBy({ top: rowTop - top, behavior });
-    } else if (r.bottom > bottomLimit) {
-        window.scrollBy({ top: r.bottom - bottomLimit, behavior });
+    const box = { top: row ? Math.min(r.top, row.getBoundingClientRect().top) : r.top, bottom: r.bottom };
+
+    // inside a panel that scrolls on its own
+    const inner = verticalScrollParent(el);
+    if (inner) {
+        const ir = inner.getBoundingClientRect();
+        const d = revealDelta(box, { top: ir.top, bottom: ir.bottom }, { before: 16, after: 16 });
+        if (d) {
+            inner.scrollBy({ top: d, behavior });
+            box.top -= d;
+            box.bottom -= d;
+        }
     }
+
+    // the page, below the fixed header
+    const header = document.querySelector('.fp-header');
+    const headerBottom = Math.max(0, header?.getBoundingClientRect().bottom || 0);
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    // hero controls: show the hero from the top whenever the element still fits there
+    const preferred = el.closest('.fp-hero') ? -window.scrollY : undefined;
+    const d = revealDelta(box, { top: headerBottom, bottom: vh }, focusMargins(vh), preferred);
+    if (d) window.scrollBy({ top: d, behavior });
 }
 
 /** onFocus handler kept for components that want it explicitly. */

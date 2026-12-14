@@ -828,6 +828,70 @@ body.fp-route .mainDrawerHandle {
     }
 }
 
+/* TVs: the title hero (logo, full synopsis, actions, audio/subtitle pickers) is drawn
+   to fit a 16:9 screen, so the actions and pickers are on screen without scrolling.
+   The synopsis stays in full: wider and a little tighter instead of clamped. */
+html.layout-tv {
+    .fp-hero--title .fp-back-wrap {
+        padding-top: calc(var(--fp-header-h) + #{u(4)});
+    }
+
+    .fp-hero__body--title {
+        max-width: u(960);
+        padding-top: u(12);
+        padding-bottom: u(28);
+
+        > * + * {
+            margin-top: u(12);
+        }
+
+        .fp-title-art--logo img {
+            max-width: min(100%, #{u(440)});
+            max-height: u(124);
+        }
+
+        .fp-title-art__main {
+            font-size: u(88);
+        }
+
+        .fp-title-art__main--long {
+            font-size: u(68);
+        }
+
+        .fp-title-art__main--xlong {
+            font-size: u(52);
+        }
+
+        .fp-title-art__lead {
+            font-size: u(22);
+        }
+
+        .fp-hero__syn--wide {
+            max-width: u(900);
+            font-size: u(17);
+            line-height: u(25);
+        }
+
+        .fp-actions-row {
+            padding-top: u(4);
+        }
+
+        .fp-tracks {
+            margin-top: u(6) !important;
+        }
+
+        .fp-track {
+            height: u(36);
+            margin-bottom: u(6);
+        }
+    }
+
+    /* the wider synopsis runs further over the backdrop: darker on the left (no text shadow on TVs) */
+    .fp-hero--title .fp-hero__shade-x--strong {
+        background: linear-gradient(90deg, #0b0b0e 0%, rgba(11, 11, 14, 0.92) 34%, rgba(11, 11, 14, 0.6) 52%, rgba(11, 11, 14, 0) 76%);
+    }
+}
+
 /* Title page bits */
 .fp-back-wrap {
     position: relative;
