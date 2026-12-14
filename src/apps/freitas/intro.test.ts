@@ -132,4 +132,53 @@ describe('createIntroGate', () => {
         await flush();
         expect(m.play).toHaveBeenCalledTimes(1);
     });
+
+    it('keeps the original sound across repeated holds', async () => {
+        const gate = createIntroGate();
+        const d = deferred();
+        gate.start(d.promise);
+        const m = media(false);
+        gate.onPlaying(m);
+        expect(m.muted).toBe(true);
+        gate.onPlaying(m);
+        d.resolve();
+        await flush();
+        expect(m.muted).toBe(false);
+        expect(m.play).toHaveBeenCalledTimes(1);
+    });
+
+    it('silences the title from the start of the intro and gives the sound back after', async () => {
+        const gate = createIntroGate();
+        const d = deferred();
+        const m = media(false);
+        gate.start(d.promise, m);
+        expect(m.muted).toBe(true);
+        d.resolve();
+        await flush();
+        expect(m.muted).toBe(false);
+        expect(m.play).not.toHaveBeenCalled();
+    });
+
+    it('plays the title on release only when the gate paused it', async () => {
+        const gate = createIntroGate();
+        const d = deferred();
+        const m = media(false);
+        gate.start(d.promise, m);
+        gate.onPlaying(m);
+        d.resolve();
+        await flush();
+        expect(m.play).toHaveBeenCalledTimes(1);
+        expect(m.muted).toBe(false);
+    });
+
+    it('a title that refuses to play on release does not throw', async () => {
+        const gate = createIntroGate();
+        const d = deferred();
+        const m = { muted: false, pause: vi.fn(), play: vi.fn(() => Promise.reject(new Error('NotAllowedError'))) };
+        gate.start(d.promise);
+        gate.onPlaying(m);
+        d.resolve();
+        await flush();
+        expect(m.play).toHaveBeenCalledTimes(1);
+    });
 });

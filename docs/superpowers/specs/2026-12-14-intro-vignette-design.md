@@ -34,3 +34,5 @@ Toda vez que um **episódio ou filme** começa, tocar uma vinheta curta da marca
 ## Limites conhecidos
 - Em navegadores que bloqueiam som automático sem toque (ex.: Safari no iPhone na maratona), a vinheta toca sem som.
 - Fire TV configurado para o player nativo (ExoPlayer) não passa pelo player web: sem vinheta.
+- TV Samsung/LG (Tizen/webOS): muitas têm um só decodificador de vídeo, então lá o título só começa a carregar depois da vinheta (decisão do Claude após a revisão final); nos outros aparelhos ele carrega por baixo.
+- iPhone em tela cheia nativa na maratona: a camada da vinheta fica escondida pelo player do sistema; ouve-se a vinheta com o título parado por ~3,5 s.

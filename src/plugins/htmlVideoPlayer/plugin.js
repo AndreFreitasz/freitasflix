@@ -528,12 +528,22 @@ export class HtmlVideoPlayer {
         const elem = await this.createMediaElement(options);
         this.#applyAspectRatio(options.aspectRatio || this.getAspectRatio());
 
-        // Freitas+: intro vignette on top while the title loads underneath; the gate holds the
-        // title (paused, muted) if it is ready before the intro ends
-        this.#cancelIntro();
+        // Freitas+: intro vignette on top while the title loads underneath; the gate keeps the
+        // title silent and holds it (paused) if it is ready before the intro ends. Only a new
+        // title restarts it: a stream change (e.g. the direct-play fallback) lets it finish.
         if (options.freitasIntro) {
+            this.#cancelIntro();
             this.#intro = playIntro();
-            this.#introGate.start(this.#intro.done);
+            this.#introGate.start(this.#intro.done, elem);
+
+            // Samsung/LG TVs often have a single hardware video decoder: let the intro finish
+            // before the title starts loading
+            if (browser.tizen || browser.web0s) {
+                const intro = this.#intro;
+                await intro.done;
+                // stopped while waiting: don't start loading the title
+                if (this.#intro !== intro) return;
+            }
         }
 
         await this.updateVideoUrl(options);

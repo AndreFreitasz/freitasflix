@@ -18,8 +18,11 @@ export interface GateMedia {
 }
 
 export interface IntroGate {
-    /** An intro started; `done` settles when it ended, failed or timed out. */
-    start(done: Promise<void>): void;
+    /**
+     * An intro started; `done` settles when it ended, failed or timed out. When the title's
+     * element is passed it is silenced right away (no sound can leak before `playing`).
+     */
+    start(done: Promise<void>, elem?: GateMedia): void;
     /** True while an intro is playing. */
     active(): boolean;
     /** Call on the title's `playing` event; returns true when it held (paused + muted) the title. */
@@ -36,7 +39,13 @@ export function shouldPlayIntro(item?: IntroItemLike | null): boolean {
 export function createIntroGate(): IntroGate {
     let run = 0;
     let running = false;
-    let held: { elem: GateMedia; muted: boolean } | null = null;
+    // the title's element, its sound before the intro, and whether the gate paused it
+    let held: { elem: GateMedia; muted: boolean; paused: boolean } | null = null;
+
+    function hold(elem: GateMedia) {
+        if (!held || held.elem !== elem) held = { elem, muted: elem.muted, paused: false };
+        elem.muted = true;
+    }
 
     function release(play: boolean) {
         running = false;
@@ -44,14 +53,17 @@ export function createIntroGate(): IntroGate {
         held = null;
         if (!h) return;
         h.elem.muted = h.muted;
-        if (play) void h.elem.play();
+        if (play && h.paused) {
+            Promise.resolve(h.elem.play()).catch(() => undefined);
+        }
     }
 
     return {
-        start(done) {
+        start(done, elem) {
             const id = ++run;
             running = true;
             held = null;
+            if (elem) hold(elem);
             const finish = () => {
                 if (id === run && running) release(true);
             };
@@ -62,9 +74,9 @@ export function createIntroGate(): IntroGate {
         },
         onPlaying(elem) {
             if (!running) return false;
-            if (!held) held = { elem, muted: elem.muted };
-            elem.muted = true;
+            hold(elem);
             elem.pause();
+            if (held) held.paused = true;
             return true;
         },
         cancel() {

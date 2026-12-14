@@ -144,12 +144,8 @@ def background(t):
     return Image.fromarray(rgb.astype(np.uint8), 'RGB').convert('RGBA')
 
 
-BG_CACHE = {}
-
-
 def frame(concept, i):
     t = i / FPS
-    key = round(t, 2)
     bg = background(t)
     canvas = bg.copy()
     shake = (0, 0)
@@ -238,8 +234,7 @@ def frame(concept, i):
         a = ease_out((t - 3.1) / 0.4)
         canvas = Image.blend(canvas, Image.new('RGBA', (W, H), (0, 0, 0, 255)), a)
     if shake != (0, 0):
-        canvas = Image.new('RGBA', (W, H), (11, 9, 16, 255)).copy() if False else canvas.transform(
-            canvas.size, Image.AFFINE, (1, 0, -shake[0], 0, 1, -shake[1]))
+        canvas = canvas.transform(canvas.size, Image.AFFINE, (1, 0, -shake[0], 0, 1, -shake[1]))
     return canvas.convert('RGB')
 
 
