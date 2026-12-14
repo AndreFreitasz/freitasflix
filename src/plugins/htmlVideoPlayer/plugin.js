@@ -2,6 +2,8 @@ import DOMPurify from 'dompurify';
 import debounce from 'lodash-es/debounce';
 import Screenfull from 'screenfull';
 
+import { createIntroGate } from 'apps/freitas/intro';
+import { playIntro } from 'apps/freitas/introPlayer';
 import { useCustomSubtitles } from 'apps/legacy/features/playback/utils/subtitleStyles';
 import subtitleAppearanceHelper from 'components/subtitlesettings/subtitleappearancehelper';
 import { AppFeature } from 'constants/appFeature';
@@ -333,6 +335,16 @@ export class HtmlVideoPlayer {
      * @type {string | undefined}
      */
     #currentSrc;
+
+    /** Freitas+ intro vignette for the title being started, and the gate that holds the title */
+    #intro = null;
+    #introGate = createIntroGate();
+
+    #cancelIntro() {
+        this.#introGate.cancel();
+        this.#intro?.cancel();
+        this.#intro = null;
+    }
     /**
      * @type {boolean | undefined}
      */
@@ -515,6 +527,14 @@ export class HtmlVideoPlayer {
 
         const elem = await this.createMediaElement(options);
         this.#applyAspectRatio(options.aspectRatio || this.getAspectRatio());
+
+        // Freitas+: intro vignette on top while the title loads underneath; the gate holds the
+        // title (paused, muted) if it is ready before the intro ends
+        this.#cancelIntro();
+        if (options.freitasIntro) {
+            this.#intro = playIntro();
+            this.#introGate.start(this.#intro.done);
+        }
 
         await this.updateVideoUrl(options);
         return this.setCurrentSrc(elem, options);
@@ -943,6 +963,9 @@ export class HtmlVideoPlayer {
         const elem = this.#mediaElement;
         const src = this.#currentSrc;
 
+        // Freitas+: playback stopped during the intro -> drop the overlay, give the sound back
+        this.#cancelIntro();
+
         if (elem) {
             if (src) {
                 elem.pause();
@@ -962,6 +985,7 @@ export class HtmlVideoPlayer {
 
     destroy() {
         this.setSubtitleOffset.cancel();
+        this.#cancelIntro();
 
         destroyHlsPlayer(this);
         destroyFlvPlayer(this);
@@ -1104,6 +1128,7 @@ export class HtmlVideoPlayer {
          * @type {HTMLMediaElement}
          */
         const elem = e.target;
+        this.#introGate.onPlaying(elem);
         if (!this.#started) {
             this.#started = true;
             elem.removeAttribute('controls');

@@ -27,6 +27,7 @@ import { getItemBackdropImageUrl } from '../../utils/jellyfin-apiclient/backdrop
 import { PlayerEvent } from 'apps/legacy/features/playback/constants/playerEvent';
 import { bindMediaSegmentManager } from 'apps/legacy/features/playback/utils/mediaSegmentManager';
 import { bindMediaSessionSubscriber } from 'apps/legacy/features/playback/utils/mediaSessionSubscriber';
+import { shouldPlayIntro } from 'apps/freitas/intro';
 import { resolveSubtitleIndex } from 'apps/freitas/subtitles';
 import { AppFeature } from 'constants/appFeature';
 import { PluginType } from 'constants/pluginType';
@@ -2768,6 +2769,8 @@ export class PlaybackManager {
                     const streamInfo = createStreamInfo(apiClient, item.MediaType, playedItem, mediaSource, startPosition, player);
                     streamInfo.aspectRatio = playOptions.aspectRatio;
                     streamInfo.fullscreen = playOptions.fullscreen;
+                    // Freitas+: a new movie/episode starts with the intro vignette (stream changes don't pass here)
+                    streamInfo.freitasIntro = shouldPlayIntro(playedItem);
 
                     const playerData = getPlayerData(player);
 

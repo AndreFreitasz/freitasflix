@@ -57,6 +57,11 @@ export function playIntro(): IntroPlayback {
 
     video.addEventListener('ended', finish);
     video.addEventListener('error', finish);
+    // iOS pauses one video when another with sound starts (the title underneath); the gate then
+    // silences the title, so pick the intro back up
+    video.addEventListener('pause', () => {
+        if (!finished && !video.ended) video.play()?.catch(() => undefined);
+    });
     timer = setTimeout(finish, SAFETY_MS);
 
     // Sound first; browsers that block autoplay with sound (no user tap, e.g. binge on iOS) get it muted
