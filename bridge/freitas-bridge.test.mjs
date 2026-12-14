@@ -1,6 +1,9 @@
 import http from 'node:http';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { config, embeddedTextSubtitle, inPrepWindow, parseHour, prepareSubtitles } from './freitas-bridge.mjs';
+import { assembleWatchlist, config, createWatchlistStore, embeddedTextSubtitle, inPrepWindow, parseHour, prepareSubtitles, shouldPrune } from './freitas-bridge.mjs';
 
 const sub = (index, extra) => ({ Type: 'Subtitle', Index: index, ...extra });
 const withSubs = (id, msId, streams) => ({ Id: id, MediaSources: [{ Id: msId, MediaStreams: streams }] });
@@ -128,5 +131,123 @@ describe('prepareSubtitles', () => {
         const result = await prepareSubtitles({ now });
         expect(subtitleUrls()).toEqual(['/Videos/A/a/Subtitles/3/Stream.srt']);
         expect(result).toEqual({ prepared: 1, failed: 0, skipped: 1 });
+    });
+});
+
+describe('watchlist store', () => {
+    let dir, file;
+    beforeEach(async () => {
+        dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wl-'));
+        file = path.join(dir, 'watchlist.json');
+    });
+    afterEach(() => fs.rm(dir, { recursive: true, force: true }));
+
+    it('add/has/remove', async () => {
+        const s = createWatchlistStore(file);
+        await s.load();
+        expect(s.add('u1', 'movie', 1)).toBe(true);
+        expect(s.add('u1', 'movie', 1)).toBe(false);
+        expect(s.has('u1', 'movie', 1)).toBe(true);
+        expect(s.remove('u1', 'movie', 1)).toBe(true);
+        expect(s.has('u1', 'movie', 1)).toBe(false);
+    });
+
+    it('persists', async () => {
+        const s = createWatchlistStore(file);
+        await s.load();
+        s.add('u1', 'tv', 2);
+        await s.save();
+        const t = createWatchlistStore(file);
+        await t.load();
+        const first = t.entries('u1').items[0];
+        expect(first).toMatchObject({ type: 'tv', tmdbId: 2 });
+        expect(typeof first.addedAt).toBe('string');
+    });
+
+    it('lists newest first', async () => {
+        const s = createWatchlistStore(file);
+        await s.load();
+        s.add('u1', 'movie', 1, new Date('2026-01-01'));
+        s.add('u1', 'movie', 2, new Date('2026-02-01'));
+        expect(s.entries('u1').items.map(i => i.tmdbId)).toEqual([ 2, 1 ]);
+    });
+
+    it('keeps a corrupted file as .bad and starts empty', async () => {
+        await fs.writeFile(file, '{oops');
+        const s = createWatchlistStore(file);
+        await s.load();
+        expect(s.entries('u1')).toEqual({ migrated: false, items: [] });
+        expect(await fs.readFile(file + '.bad', 'utf8')).toBe('{oops');
+    });
+
+    it('serializes concurrent saves', async () => {
+        const s = createWatchlistStore(file);
+        await s.load();
+        s.add('u1', 'movie', 1);
+        const a = s.save();
+        s.add('u1', 'movie', 2);
+        const b = s.save();
+        await Promise.all([ a, b ]);
+        const t = createWatchlistStore(file);
+        await t.load();
+        expect(t.entries('u1').items.map(i => i.tmdbId).sort()).toEqual([ 1, 2 ]);
+    });
+
+    it('importItems skips duplicates and invalid refs; markMigrated', async () => {
+        const s = createWatchlistStore(file);
+        await s.load();
+        s.add('u1', 'movie', 1);
+        const added = s.importItems('u1', [
+            { type: 'movie', tmdbId: 1 }, { type: 'movie', tmdbId: 1 }, { type: 'tv', tmdbId: 3 },
+            { type: 'x', tmdbId: 4 }, { type: 'movie', tmdbId: -1 }
+        ]);
+        expect(added).toBe(1);
+        expect(s.has('u1', 'tv', 3)).toBe(true);
+        s.markMigrated('u1');
+        expect(s.entries('u1').migrated).toBe(true);
+    });
+});
+
+describe('shouldPrune', () => {
+    const movie = { type: 'movie', addedAt: '2026-03-01T00:00:00.000Z' };
+    const tv = { type: 'tv', addedAt: '2026-03-01T00:00:00.000Z' };
+    const after = { Played: true, LastPlayedDate: '2026-03-02T00:00:00.000Z' };
+    it('movies', () => {
+        expect(shouldPrune(movie, after)).toBe(true);
+        expect(shouldPrune(movie, { Played: true, LastPlayedDate: '2026-02-01T00:00:00.000Z' })).toBe(false);
+        expect(shouldPrune(movie, { Played: false, LastPlayedDate: '2026-03-02T00:00:00.000Z' })).toBe(false);
+        expect(shouldPrune(movie, undefined)).toBe(false);
+    });
+    it('series need a finished library state', () => {
+        expect(shouldPrune(tv, after, { state: 'library' })).toBe(true);
+        expect(shouldPrune(tv, after, { state: 'library', ongoing: true })).toBe(false);
+        expect(shouldPrune(tv, after, { state: 'partial' })).toBe(false);
+        expect(shouldPrune(tv, after, { state: 'downloading' })).toBe(false);
+    });
+});
+
+describe('assembleWatchlist', () => {
+    it('skips failed lookups without pruning them and prunes watched titles', async () => {
+        const entries = [
+            { type: 'movie', tmdbId: 1, addedAt: '2026-03-01T00:00:00.000Z' },
+            { type: 'movie', tmdbId: 2, addedAt: '2026-03-01T00:00:00.000Z' },
+            { type: 'tv', tmdbId: 3, addedAt: '2026-03-01T00:00:00.000Z' }
+        ];
+        const calls = [];
+        const out = await assembleWatchlist(entries, {
+            lookup: async (type, id) => {
+                if (id === 2) throw new Error('tmdb down');
+                return { type, tmdbId: id };
+            },
+            decorate: async items => items.map(i => i.tmdbId === 1 ? { ...i, state: 'library', jellyfinId: 'J1' } : { ...i, state: 'none' }),
+            userData: async ids => {
+                calls.push(ids);
+                return new Map([ [ 'J1', { Played: true, LastPlayedDate: '2026-03-05T00:00:00.000Z' } ] ]);
+            }
+        });
+        expect(out.items.map(i => `${i.type}:${i.tmdbId}`)).toEqual([ 'tv:3' ]);
+        expect(out.items[0].addedAt).toBe('2026-03-01T00:00:00.000Z');
+        expect(out.prune).toEqual([ { type: 'movie', tmdbId: 1 } ]);
+        expect(calls).toEqual([ [ 'J1' ] ]);
     });
 });

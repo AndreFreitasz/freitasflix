@@ -28,11 +28,13 @@
  *   JELLYFIN_API_KEY      Jellyfin API key; turns on the nightly subtitle preparation
  *   SUBTITLE_PREP_HOUR    4   (hour the night job starts; local server time, set TZ)
  *   SUBTITLE_PREP_END_HOUR  8 (no new item is started from this hour on; local server time)
+ *   WATCHLIST_FILE        watchlist.json beside this script (per-user Watchlist)
  */
 
 import http from 'node:http';
 import https from 'node:https';
-import { URL } from 'node:url';
+import fs from 'node:fs/promises';
+import { URL, fileURLToPath } from 'node:url';
 
 const env = process.env;
 const trimSlash = s => (s || '').replace(/\/+$/, '');
@@ -68,7 +70,8 @@ export const config = {
     sonarrProfile: env.SONARR_QUALITY_PROFILE || '',
     radarrRoot: env.RADARR_ROOT_FOLDER || '',
     radarrProfile: env.RADARR_QUALITY_PROFILE || '',
-    allowDownload: (env.ALLOW_DOWNLOAD || 'admins').trim()
+    allowDownload: (env.ALLOW_DOWNLOAD || 'admins').trim(),
+    watchlistFile: env.WATCHLIST_FILE || fileURLToPath(new URL('./watchlist.json', import.meta.url))
 };
 
 const IMG = env.TMDB_IMAGE_BASE || 'https://image.tmdb.org/t/p/';
@@ -1665,6 +1668,144 @@ async function search(user, q) {
     return { query: String(q || '').trim(), items: await decorate(user, unique) };
 }
 
+/* ---------------- watchlist ---------------- */
+
+const validRef = (type, tmdbId) => (type === 'movie' || type === 'tv') && Number.isInteger(tmdbId) && tmdbId > 0;
+
+/** Per-user watchlist kept in one JSON file: { users: { [userId]: { migrated, items: [{type, tmdbId, addedAt}] } } }. */
+export function createWatchlistStore(file) {
+    let data = { users: {} };
+    let chain = Promise.resolve();
+    const userOf = id => (data.users[id] ||= { migrated: false, items: [] });
+    const find = (u, type, tmdbId) => u.items.find(i => i.type === type && i.tmdbId === tmdbId);
+    return {
+        async load() {
+            let text;
+            try {
+                text = await fs.readFile(file, 'utf8');
+            } catch (err) {
+                if (err.code !== 'ENOENT') log('watchlist: não consegui ler', file, err.message);
+                data = { users: {} };
+                return;
+            }
+            try {
+                const parsed = JSON.parse(text);
+                if (!parsed || typeof parsed.users !== 'object' || parsed.users === null) throw new Error('formato inesperado');
+                data = { users: parsed.users };
+            } catch (err) {
+                log(`watchlist: arquivo inválido (${err.message}); guardado em ${file}.bad e começando vazio`);
+                await fs.rename(file, file + '.bad').catch(() => {});
+                data = { users: {} };
+            }
+        },
+        entries(userId) {
+            const u = data.users[userId];
+            return { migrated: !!u?.migrated, items: u ? [ ...u.items ] : [] };
+        },
+        has(userId, type, tmdbId) {
+            const u = data.users[userId];
+            return !!u && !!find(u, type, tmdbId);
+        },
+        add(userId, type, tmdbId, now = new Date()) {
+            const u = userOf(userId);
+            if (find(u, type, tmdbId)) return false;
+            u.items.unshift({ type, tmdbId, addedAt: now.toISOString() });
+            return true;
+        },
+        remove(userId, type, tmdbId) {
+            const u = data.users[userId];
+            if (!u) return false;
+            const i = u.items.findIndex(x => x.type === type && x.tmdbId === tmdbId);
+            if (i < 0) return false;
+            u.items.splice(i, 1);
+            return true;
+        },
+        importItems(userId, refs, now = new Date()) {
+            let added = 0;
+            for (const r of refs) {
+                if (validRef(r?.type, r?.tmdbId) && this.add(userId, r.type, r.tmdbId, now)) added++;
+            }
+            return added;
+        },
+        markMigrated(userId) {
+            userOf(userId).migrated = true;
+        },
+        save() {
+            const run = async () => {
+                const tmp = file + '.tmp';
+                await fs.writeFile(tmp, JSON.stringify(data, null, 2));
+                await fs.rename(tmp, file);
+            };
+            const next = chain.then(run, run);
+            chain = next.catch(() => {});
+            return next;
+        }
+    };
+}
+
+/** A title leaves the watchlist once it was finished after being added (series: only when complete and not ongoing). */
+export function shouldPrune(entry, userData, state) {
+    if (userData?.Played !== true || !userData.LastPlayedDate) return false;
+    if (!(Date.parse(userData.LastPlayedDate) > Date.parse(entry.addedAt))) return false;
+    if (entry.type === 'tv') return state?.state === 'library' && !state.ongoing;
+    return true;
+}
+
+export async function assembleWatchlist(entries, { lookup, decorate: decorateItems, userData }) {
+    const found = (await Promise.all(entries.map(async e => {
+        try {
+            const item = await lookup(e.type, e.tmdbId);
+            return item ? { ...item, addedAt: e.addedAt } : null;
+        } catch {
+            return null;
+        }
+    }))).filter(Boolean);
+    const decorated = await decorateItems(found);
+    const ids = [ ...new Set(decorated.map(i => i.jellyfinId).filter(Boolean)) ];
+    const data = ids.length ? await userData(ids) : new Map();
+    const items = [];
+    const prune = [];
+    for (const it of decorated) {
+        if (it.jellyfinId && shouldPrune(it, data.get(it.jellyfinId), it)) prune.push({ type: it.type, tmdbId: it.tmdbId });
+        else items.push(it);
+    }
+    return { items, prune };
+}
+
+const watchlist = createWatchlistStore(config.watchlistFile);
+
+async function jellyfinUserData(user, ids) {
+    const out = new Map();
+    for (let i = 0; i < ids.length; i += 100) {
+        const qs = new URLSearchParams({ Ids: ids.slice(i, i + 100).join(','), userId: user.id, EnableUserData: 'true', EnableImages: 'false' });
+        const r = await fetchJson(`${config.jellyfin}/Items?${qs}`, { headers: jellyfinAuth(user.token) }, 15000);
+        for (const it of r?.Items || []) out.set(it.Id, it.UserData || {});
+    }
+    return out;
+}
+
+async function getWatchlist(user) {
+    const { migrated, items: entries } = watchlist.entries(user.id);
+    const ctx = await stateContext(user);
+    const { items, prune } = await assembleWatchlist(entries, {
+        lookup: byTmdbId,
+        decorate: list => decorate(user, list, ctx),
+        userData: async ids => {
+            try {
+                return await jellyfinUserData(user, ids);
+            } catch (err) {
+                log('watchlist: sem dados de reprodução, nada removido:', err.message);
+                return new Map();
+            }
+        }
+    });
+    if (prune.length) {
+        for (const p of prune) watchlist.remove(user.id, p.type, p.tmdbId);
+        await watchlist.save().catch(err => log('watchlist: não consegui salvar:', err.message));
+    }
+    return { migrated, items };
+}
+
 /* ---------------- HTTP ---------------- */
 
 async function readBody(req) {
@@ -1746,6 +1887,32 @@ async function route(req, url) {
         return tvReleases(intId(m[1]), season);
     }
 
+    if (p === '/api/watchlist' && req.method === 'GET') return getWatchlist(user);
+
+    if (p === '/api/watchlist/ids' && req.method === 'GET') {
+        return { ids: watchlist.entries(user.id).items.map(i => `${i.type}:${i.tmdbId}`) };
+    }
+
+    if (p === '/api/watchlist' && req.method === 'POST') {
+        const body = await readBody(req);
+        const type = typeOf(body.type);
+        const tmdbId = intId(body.tmdbId);
+        const on = !!body.on;
+        if (on) watchlist.add(user.id, type, tmdbId);
+        else watchlist.remove(user.id, type, tmdbId);
+        await watchlist.save();
+        return { on };
+    }
+
+    if (p === '/api/watchlist/import' && req.method === 'POST') {
+        const body = await readBody(req);
+        if (!Array.isArray(body.items) || body.items.length > 500) throw new HttpError(400, 'lista inválida');
+        const added = watchlist.importItems(user.id, body.items);
+        watchlist.markMigrated(user.id);
+        await watchlist.save();
+        return { added };
+    }
+
     if (p === '/api/follow' && req.method === 'POST') {
         if (!canDownload(user)) throw new HttpError(403, 'Seu usuário não pode baixar.');
         if (!config.sonarr.url) throw new HttpError(503, 'Configure o Sonarr na ponte (SONARR_URL e SONARR_API_KEY).');
@@ -1787,6 +1954,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         console.error('Defina JELLYFIN_URL (ex.: http://192.168.1.250:8097)');
         process.exit(1);
     }
+    await watchlist.load();
     createServer().listen(config.port, () => {
         log(`freitas-bridge na porta ${config.port}`, JSON.stringify({
             tmdb: !!config.tmdbKey, radarr: !!config.radarr.url, sonarr: !!config.sonarr.url, prowlarr: !!config.prowlarr.url, qbittorrent: !!config.qbit.url, allowDownload: config.allowDownload, legendas: !!config.jellyfinKey
