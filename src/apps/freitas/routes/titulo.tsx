@@ -30,6 +30,7 @@ import { RatingsRow, TechChips } from '../components/Ratings';
 import WatchlistButton from '../components/WatchlistButton';
 import { TrackPickers, useTrackSelection } from '../components/Tracks';
 import FreitasPage from '../components/Layout';
+import { applyScroll } from '../focusScroll';
 import { isRestoring, pageKey, useIsRestoring, usePageState } from '../pageMemory';
 import { type PlayTracks, playItem, playTrailer } from '../playback';
 import { useItemDetails } from '../ratings';
@@ -479,7 +480,7 @@ const TitleView: FC<{ item: BaseItemDto }> = ({ item }) => {
                 const el = document.querySelector('.fp-episodes');
                 if (!el) return;
                 const header = document.querySelector('.fp-header')?.getBoundingClientRect().bottom || 0;
-                window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - header - 24, behavior: 'smooth' });
+                applyScroll(window, { top: el.getBoundingClientRect().top + window.pageYOffset - header - 24 }, true);
             }, 50);
         }
     }, [ dl.progress, seasons, setPickedSeason, setTab, setDlOpen ]);

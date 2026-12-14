@@ -1144,6 +1144,9 @@ html.layout-tv {
 
     .layout-tv & {
         scrollbar-width: none;
+        /* the remote scrolls the row ahead of the focus (utils ensureVisible): snapping
+           would pull it back to a card start and eat the lookahead */
+        scroll-snap-type: none;
 
         &::-webkit-scrollbar {
             display: none;

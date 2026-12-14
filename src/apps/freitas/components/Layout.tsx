@@ -6,7 +6,7 @@ import inputManager from 'scripts/inputManager';
 
 import { useFocusMemory } from '../pageMemory';
 import { installTvNav } from '../tvNav';
-import { ensureVisible } from '../utils';
+import { ensureVisibleSoon } from '../utils';
 
 import Header from './Header';
 
@@ -38,7 +38,7 @@ const FreitasPage: FC<PropsWithChildren<FreitasPageProps>> = ({ id, title, child
             } catch {
                 // older TV browsers do not know :focus-visible
             }
-            if (keyboard) ensureVisible(target, layoutManager.tv);
+            if (keyboard) ensureVisibleSoon(target, layoutManager.tv);
         };
         root.addEventListener('focusin', onFocusIn);
         return () => root.removeEventListener('focusin', onFocusIn);

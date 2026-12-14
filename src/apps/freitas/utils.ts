@@ -5,7 +5,7 @@ import { ImageType } from '@jellyfin/sdk/lib/generated-client/models/image-type'
 import { getImageApi } from '@jellyfin/sdk/lib/utils/api/image-api';
 import type { FocusEvent } from 'react';
 
-import { focusMargins, revealDelta } from './focusScroll';
+import { applyScroll, focusMargins, leadScrollTop, revealDelta, rowScrollLeft } from './focusScroll';
 
 const TICKS_PER_MINUTE = 600000000;
 
@@ -220,26 +220,40 @@ function verticalScrollParent(el: HTMLElement): HTMLElement | null {
     return null;
 }
 
+/** Distance from one card to the next in a row (card width + gap). */
+function rowStep(el: HTMLElement, r: DOMRect): number {
+    const sib = (el.nextElementSibling || el.previousElementSibling) as HTMLElement | null;
+    if (sib) {
+        const d = Math.abs(sib.getBoundingClientRect().left - r.left);
+        if (d > 0) return d;
+    }
+    return r.width + 16;
+}
+
 /**
- * Keeps the focused element (TV remote / keyboard) comfortably on screen: the
- * whole element plus a margin (~10 % of the screen, see focusMargins) inside its
- * row, inside any scrolling panel and inside the page, below the fixed header.
+ * Keeps the focused element (TV remote / keyboard) on screen, scrolling ahead of it:
+ * - in its row, ~1.25 cards stay visible on both sides (the row scrolls early);
+ * - on the page, the focused row's top sits at ~32 % of the screen (below the fixed
+ *   header) on every move, so the next row is already showing; never past the page
+ *   end, and hero controls bring the page back to the top;
+ * - inside a panel that scrolls on its own, just the element plus a margin.
+ * Works on old TV engines (Tizen 3 / Chromium 47): no Element.scrollTo / options object
+ * there, see applyScroll.
  */
 export function ensureVisible(el: HTMLElement, instant = false) {
     if (el.closest('.fp-header')) return;
-    const behavior: ScrollBehavior = instant ? 'auto' : 'smooth';
+    const smooth = !instant;
 
-    // horizontally inside its row
+    // horizontally inside its row (the card itself, not a button inside it)
     const scroller = el.closest<HTMLElement>('.fp-scroller');
     if (scroller) {
+        let card: HTMLElement = el;
+        while (card.parentElement && card.parentElement !== scroller) card = card.parentElement;
         const s = scroller.getBoundingClientRect();
-        const r = el.getBoundingClientRect();
-        const pad = 48;
-        if (r.left < s.left + pad) {
-            scroller.scrollBy({ left: r.left - s.left - pad, behavior });
-        } else if (r.right > s.right - pad) {
-            scroller.scrollBy({ left: r.right - s.right + pad, behavior });
-        }
+        const r = card.getBoundingClientRect();
+        const current = scroller.scrollLeft;
+        const next = rowScrollLeft(r, s, current, scroller.scrollWidth - scroller.clientWidth, rowStep(card, r));
+        if (next !== current) applyScroll(scroller, { left: next }, smooth);
     }
 
     const r = el.getBoundingClientRect();
@@ -253,7 +267,7 @@ export function ensureVisible(el: HTMLElement, instant = false) {
         const ir = inner.getBoundingClientRect();
         const d = revealDelta(box, { top: ir.top, bottom: ir.bottom }, { before: 16, after: 16 });
         if (d) {
-            inner.scrollBy({ top: d, behavior });
+            applyScroll(inner, { top: inner.scrollTop + d }, smooth);
             box.top -= d;
             box.bottom -= d;
         }
@@ -263,10 +277,22 @@ export function ensureVisible(el: HTMLElement, instant = false) {
     const header = document.querySelector('.fp-header');
     const headerBottom = Math.max(0, header?.getBoundingClientRect().bottom || 0);
     const vh = window.innerHeight || document.documentElement.clientHeight;
-    // hero controls: show the hero from the top whenever the element still fits there
-    const preferred = el.closest('.fp-hero') ? -window.scrollY : undefined;
-    const d = revealDelta(box, { top: headerBottom, bottom: vh }, focusMargins(vh), preferred);
-    if (d) window.scrollBy({ top: d, behavior });
+    const doc = document.scrollingElement || document.documentElement;
+    const current = window.pageYOffset;
+    const maxScroll = Math.max(doc.scrollHeight, document.body.scrollHeight) - vh;
+    const next = leadScrollTop(box, current, { top: headerBottom, bottom: vh }, vh, maxScroll, focusMargins(vh), !!el.closest('.fp-hero'));
+    if (next !== current) applyScroll(window, { top: next }, smooth);
+}
+
+/**
+ * ensureVisible once the current focus() call has returned: on old engines the
+ * preventScroll polyfill (lib/legacy/focusPreventScroll) puts the window back where it
+ * was right after the native focus, which would undo a scroll made inside focusin.
+ */
+export function ensureVisibleSoon(el: HTMLElement, instant = false) {
+    void Promise.resolve().then(() => {
+        if (document.activeElement === el) ensureVisible(el, instant);
+    });
 }
 
 /** onFocus handler kept for components that want it explicitly. */

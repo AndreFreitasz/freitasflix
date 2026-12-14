@@ -169,14 +169,16 @@ export function useFocusMemory(root: RefObject<HTMLElement>, onGiveUp?: () => vo
         const onScroll = () => {
             if (!isPending(key)) remember(key, { scrollY: window.scrollY });
         };
+        // same object on add and remove: old engines (Chromium < 51) read it as useCapture = true
+        const passive: AddEventListenerOptions = { passive: true };
         el.addEventListener('focusin', onFocusIn);
-        window.addEventListener('scroll', onScroll, { passive: true });
+        window.addEventListener('scroll', onScroll, passive);
         const mem = recall(key);
         const stop = isPending(key) && mem ? restore(el, key, mem, onGiveUp) : undefined;
         return () => {
             stop?.();
             el.removeEventListener('focusin', onFocusIn);
-            window.removeEventListener('scroll', onScroll);
+            window.removeEventListener('scroll', onScroll, passive);
         };
     }, [ key, root ]); // onGiveUp is read once per page
 }

@@ -163,12 +163,15 @@ export function installTvNav(root: HTMLElement, onActivity?: () => void): () => 
         if (e.movementX || e.movementY) root.classList.remove(KEYNAV);
     };
 
+    // the same object on add and remove: engines without listener options (Chromium < 51)
+    // read it as useCapture = true, and must get the same flag back to remove it
+    const passive: AddEventListenerOptions = { passive: true };
     root.addEventListener('focusin', onFocusIn);
     document.addEventListener('keydown', onKeyDown, true);
-    document.addEventListener('mousemove', onMouseMove, { passive: true });
+    document.addEventListener('mousemove', onMouseMove, passive);
     return () => {
         root.classList.remove(KEYNAV);
-        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mousemove', onMouseMove, passive);
         root.removeEventListener('focusin', onFocusIn);
         document.removeEventListener('keydown', onKeyDown, true);
     };
