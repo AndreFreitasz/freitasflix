@@ -13,6 +13,12 @@ function createLoader(): HTMLDivElement {
     // Freitas+: the purple + logo itself, breathing, with a light sweeping across it (see loading.scss)
     elem.innerHTML = '<div class="fpLoader" aria-hidden="true"><div class="fpLoader-mark"></div><div class="fpLoader-shine"></div></div>';
     elem.style.setProperty('--fp-loader-mark', `url("${mark}")`);
+    if (!window.CSS?.supports?.('--fp-a', '0')) {
+        // engines without custom properties (Tizen 3 / Chromium 47): set the image itself
+        const url = `url("${mark}")`;
+        (elem.querySelector('.fpLoader-mark') as HTMLElement).style.backgroundImage = url;
+        (elem.querySelector('.fpLoader-shine') as HTMLElement).style.setProperty('-webkit-mask-image', url);
+    }
 
     document.body.appendChild(elem);
     return elem;

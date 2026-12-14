@@ -107,6 +107,79 @@ body.fp-route .mainDrawerHandle {
     }
 }
 
+/* The same reset for engines without :where() (Chromium < 88), which drop the rule above: the headings
+ * and paragraphs we render, by class, at the same specificity (0,1,0) and the same place in the cascade,
+ * so browsers that do read the rule above get exactly the same result. */
+.fp-title-art,
+.fp-row__title,
+.fp-hero__syn,
+.fp-libbar__title,
+.fp-settings__title,
+.fp-settings__subtitle,
+.fp-settings__text,
+.fp-settings__status,
+.fp-cseasons__title,
+.fp-cseasons__missing,
+.fp-releases__title,
+.fp-releases__count,
+.fp-releases__empty,
+.fp-releases__error-text,
+.fp-releases__warn,
+.fp-searchres__count,
+.fp-availnote,
+.fp-bridge-help__more,
+.fp-noeps,
+.fp-empty {
+    margin: 0;
+    font-weight: inherit;
+    font-size: inherit;
+}
+
+/* links and buttons, by class, the same way */
+.fp-action,
+.fp-brand,
+.fp-btn-ghost,
+.fp-btn-icon,
+.fp-btn-play,
+.fp-btn-round,
+.fp-card,
+.fp-nav__item,
+.fp-person,
+.fp-seeall,
+.fp-seeall-tile {
+    color: inherit;
+    text-decoration: none;
+}
+
+.fp-back,
+.fp-btn-dl,
+.fp-btn-ghost,
+.fp-btn-play,
+.fp-btn-round,
+.fp-card,
+.fp-chipbtn,
+.fp-cseason,
+.fp-dot,
+.fp-ep,
+.fp-glass,
+.fp-rel__main,
+.fp-season,
+.fp-tab,
+.fp-track {
+    font-family: inherit;
+    color: inherit;
+    margin: 0;
+}
+
+/* the few unclassed ones (0,1,1); the rules that style them are stronger */
+.fp-page-title > h1,
+.fp-page-title > p,
+.fp-bridge-help > p {
+    margin: 0;
+    font-weight: inherit;
+    font-size: inherit;
+}
+
 @media (max-width: 700px) {
     /* not on TVs: a TV browser can report a narrow screen (Fire TV ~960) */
     :where(html:not(.layout-tv)) {
@@ -484,6 +557,7 @@ body.fp-route .mainDrawerHandle {
     overflow: hidden;
 
     @media (min-height: 900px) {
+        min-height: 88vh; /* engines without min() (Chromium < 79): what min() gives on a 16:9 TV */
         min-height: min(88vh, #{u(900)});
     }
 }
@@ -495,6 +569,7 @@ body.fp-route .mainDrawerHandle {
     min-height: 0;
 
     @media (min-height: 900px) {
+        height: 88vh; /* engines without min() */
         height: min(88vh, #{u(900)});
         min-height: 0;
     }
@@ -621,6 +696,7 @@ body.fp-route .mainDrawerHandle {
 }
 
 .fp-title-art--logo img {
+    max-width: u(560); /* engines without min() */
     max-width: min(100%, #{u(560)});
     max-height: u(200);
     width: auto;
@@ -846,6 +922,7 @@ html.layout-tv {
         }
 
         .fp-title-art--logo img {
+            max-width: u(440); /* engines without min() */
             max-width: min(100%, #{u(440)});
             max-height: u(124);
         }
@@ -3062,4 +3139,113 @@ html.layout-tv {
     font-size: 1.4em;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Old TV engines ----------
+ * Tizen 3 (Chromium 47) and Tizen 4 (Chromium 56) have no CSS grid and no `gap`. Var-free sizes for
+ * them come from scripts/postcss-legacy-fallbacks.js; these rules only rebuild the grid layouts with
+ * flexbox. Browsers with grid never see them.
+ */
+
+@supports not (display: grid) {
+    /* logo | centred nav pill | buttons on the right, like `1fr auto 1fr` */
+    .fp-header {
+        display: flex;
+    }
+
+    .fp-brand,
+    .fp-actions {
+        flex: 1 1 0%;
+        min-width: 0;
+    }
+
+    .fp-actions {
+        justify-content: flex-end;
+    }
+
+    .fp-nav {
+        flex: 0 1 auto;
+    }
+
+    /* at most 4 blocks, equal columns like auto-fit */
+    .fp-info {
+        display: flex;
+
+        > * {
+            flex: 1 1 0%;
+            min-width: 0;
+        }
+
+        > * + * {
+            margin-left: u(40);
+        }
+    }
+
+    .fp-ep {
+        display: flex;
+
+        > * + * {
+            margin-left: u(20);
+        }
+    }
+
+    .fp-ep__num {
+        flex: 0 0 u(44);
+    }
+
+    .fp-ep__thumb {
+        flex: 0 0 u(240);
+
+        /* a flex item's % padding is taken from the row's width, not its own: fixed 16:9 */
+        height: u(135);
+        padding-top: 0;
+    }
+
+    .fp-ep__text {
+        flex: 1 1 0%;
+        min-width: 0;
+    }
+
+    .fp-ep__dur {
+        flex: none;
+    }
+
+    /* the columns auto-fill gives on a TV: 6 in the cast (max-width 1240), 8 in the catalogue */
+    .fp-cast,
+    .fp-catgrid {
+        display: flex;
+        flex-wrap: wrap;
+    }
+
+    .fp-cast {
+        margin-bottom: u(-28);
+
+        > * {
+            flex: 0 0 calc((100% - 5 * #{u(20)}) / 6);
+            margin: 0 u(20) u(28) 0;
+        }
+
+        > :nth-child(6n) {
+            margin-right: 0;
+        }
+    }
+
+    .fp-catgrid {
+        margin-bottom: u(-18);
+
+        > * {
+            flex: 0 0 calc((100% - 7 * #{u(14)}) / 8);
+            margin: 0 u(14) u(18) 0;
+        }
+
+        > :nth-child(8n) {
+            margin-right: 0;
+        }
+    }
+}
+
+@supports not (gap: 1px) {
+    .fp-seeall-tile__label > * + * {
+        margin-top: u(8);
+    }
 }
