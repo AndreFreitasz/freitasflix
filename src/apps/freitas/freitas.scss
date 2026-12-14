@@ -683,8 +683,12 @@ body.fp-route .mainDrawerHandle {
 }
 
 .fp-hero__syn--wide {
-    max-width: u(600);
-    -webkit-line-clamp: 4;
+    display: block;
+    -webkit-line-clamp: unset;
+    overflow: visible;
+    max-width: u(640);
+    text-wrap: pretty;
+    color: rgba(240, 240, 243, 0.86);
 }
 
 .fp-actions-row {
