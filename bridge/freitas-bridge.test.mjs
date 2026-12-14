@@ -193,6 +193,29 @@ describe('watchlist store', () => {
         expect(t.entries('u1').items.map(i => i.tmdbId).sort()).toEqual([ 1, 2 ]);
     });
 
+    it('a read error other than ENOENT blocks saving and leaves the path untouched', async () => {
+        await fs.mkdir(file);
+        const s = createWatchlistStore(file);
+        await expect(s.load()).resolves.toBeUndefined();
+        expect(s.entries('u1')).toEqual({ migrated: false, items: [] });
+        s.add('u1', 'movie', 1);
+        await expect(s.save()).rejects.toThrow(/Watchlist indispon/);
+        expect((await fs.stat(file)).isDirectory()).toBe(true);
+        await expect(fs.stat(file + '.tmp')).rejects.toThrow();
+    });
+
+    it('normalizes malformed users on load', async () => {
+        await fs.writeFile(file, JSON.stringify({ users: {
+            u1: { migrated: 1, items: [ { type: 'movie', tmdbId: 1, addedAt: 'x' }, { type: 'bad', tmdbId: 2 }, null ] },
+            u2: 'oops', u3: { items: 'nope' }
+        } }));
+        const s = createWatchlistStore(file);
+        await s.load();
+        expect(s.entries('u1')).toEqual({ migrated: true, items: [ { type: 'movie', tmdbId: 1, addedAt: 'x' } ] });
+        expect(s.entries('u2')).toEqual({ migrated: false, items: [] });
+        expect(s.entries('u3')).toEqual({ migrated: false, items: [] });
+    });
+
     it('importItems skips duplicates and invalid refs; markMigrated', async () => {
         const s = createWatchlistStore(file);
         await s.load();
@@ -219,7 +242,8 @@ describe('shouldPrune', () => {
         expect(shouldPrune(movie, undefined)).toBe(false);
     });
     it('series need a finished library state', () => {
-        expect(shouldPrune(tv, after, { state: 'library' })).toBe(true);
+        expect(shouldPrune(tv, after, { state: 'library', ongoing: false })).toBe(true);
+        expect(shouldPrune(tv, after, { state: 'library' })).toBe(false);
         expect(shouldPrune(tv, after, { state: 'library', ongoing: true })).toBe(false);
         expect(shouldPrune(tv, after, { state: 'partial' })).toBe(false);
         expect(shouldPrune(tv, after, { state: 'downloading' })).toBe(false);

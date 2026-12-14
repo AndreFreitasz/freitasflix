@@ -1676,6 +1676,7 @@ const validRef = (type, tmdbId) => (type === 'movie' || type === 'tv') && Number
 export function createWatchlistStore(file) {
     let data = { users: {} };
     let chain = Promise.resolve();
+    let loadFailed = false;
     const userOf = id => (data.users[id] ||= { migrated: false, items: [] });
     const find = (u, type, tmdbId) => u.items.find(i => i.type === type && i.tmdbId === tmdbId);
     return {
@@ -1684,17 +1685,27 @@ export function createWatchlistStore(file) {
             try {
                 text = await fs.readFile(file, 'utf8');
             } catch (err) {
-                if (err.code !== 'ENOENT') log('watchlist: não consegui ler', file, err.message);
                 data = { users: {} };
+                if (err.code !== 'ENOENT') {
+                    loadFailed = true;
+                    log(`watchlist: não consegui ler ${file} (${err.message}); alterações não serão salvas para não apagar o arquivo`);
+                }
                 return;
             }
             try {
                 const parsed = JSON.parse(text);
                 if (!parsed || typeof parsed.users !== 'object' || parsed.users === null) throw new Error('formato inesperado');
-                data = { users: parsed.users };
+                const users = {};
+                for (const [ id, x ] of Object.entries(parsed.users)) {
+                    users[id] = {
+                        migrated: !!x?.migrated,
+                        items: Array.isArray(x?.items) ? x.items.filter(i => validRef(i?.type, i?.tmdbId)) : []
+                    };
+                }
+                data = { users };
             } catch (err) {
                 log(`watchlist: arquivo inválido (${err.message}); guardado em ${file}.bad e começando vazio`);
-                await fs.rename(file, file + '.bad').catch(() => {});
+                await fs.rename(file, file + '.bad').catch(e => log(`watchlist: não consegui renomear para ${file}.bad:`, e.message));
                 data = { users: {} };
             }
         },
@@ -1732,6 +1743,7 @@ export function createWatchlistStore(file) {
         },
         save() {
             const run = async () => {
+                if (loadFailed) throw new HttpError(503, 'Watchlist indisponível: não foi possível ler o arquivo no servidor.');
                 const tmp = file + '.tmp';
                 await fs.writeFile(tmp, JSON.stringify(data, null, 2));
                 await fs.rename(tmp, file);
@@ -1747,7 +1759,7 @@ export function createWatchlistStore(file) {
 export function shouldPrune(entry, userData, state) {
     if (userData?.Played !== true || !userData.LastPlayedDate) return false;
     if (!(Date.parse(userData.LastPlayedDate) > Date.parse(entry.addedAt))) return false;
-    if (entry.type === 'tv') return state?.state === 'library' && !state.ongoing;
+    if (entry.type === 'tv') return state?.state === 'library' && state.ongoing === false;
     return true;
 }
 
@@ -1895,8 +1907,8 @@ async function route(req, url) {
 
     if (p === '/api/watchlist' && req.method === 'POST') {
         const body = await readBody(req);
-        const type = typeOf(body.type);
-        const tmdbId = intId(body.tmdbId);
+        const type = typeOf(body?.type);
+        const tmdbId = intId(body?.tmdbId);
         const on = !!body.on;
         if (on) watchlist.add(user.id, type, tmdbId);
         else watchlist.remove(user.id, type, tmdbId);
@@ -1906,7 +1918,7 @@ async function route(req, url) {
 
     if (p === '/api/watchlist/import' && req.method === 'POST') {
         const body = await readBody(req);
-        if (!Array.isArray(body.items) || body.items.length > 500) throw new HttpError(400, 'lista inválida');
+        if (!Array.isArray(body?.items) || body.items.length > 500) throw new HttpError(400, 'lista inválida');
         const added = watchlist.importItems(user.id, body.items);
         watchlist.markMigrated(user.id);
         await watchlist.save();
