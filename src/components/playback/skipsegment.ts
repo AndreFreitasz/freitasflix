@@ -13,6 +13,9 @@ import * as userSettings from 'scripts/settings/userSettings';
 import focusManager from 'components/focusManager';
 import layoutManager from 'components/layoutManager';
 
+/** How long the skip button stays up on its own; the ring animation in skipbutton.scss uses the same duration. */
+const SKIP_BUTTON_TIMEOUT_MS = 8000;
+
 interface ShowOptions {
     animate?: boolean;
     keep?: boolean;
@@ -73,8 +76,13 @@ class SkipSegment extends PlaybackSubscriber {
 
     setButtonText() {
         if (this.skipElement && this.currentSegment) {
-            this.skipElement.innerHTML = globalize.translate('MediaSegmentSkipPrompt', globalize.translate(`MediaSegmentType.${this.currentSegment.Type}`));
-            this.skipElement.innerHTML += '<span class="material-icons skip_next" aria-hidden="true"></span>';
+            const label = globalize.translate('MediaSegmentSkipPrompt', globalize.translate(`MediaSegmentType.${this.currentSegment.Type}`));
+            // Freitas+: icon inside a ring that empties while the button counts down to hiding itself
+            this.skipElement.innerHTML = '<span class="skip-button__ring" aria-hidden="true">'
+                + '<svg viewBox="0 0 32 32"><circle class="skip-button__track" cx="16" cy="16" r="14"/>'
+                + '<circle class="skip-button__progress" cx="16" cy="16" r="14" pathLength="100"/></svg>'
+                + '<span class="material-icons skip_next"></span></span>'
+                + `<span class="skip-button__label">${label}</span>`;
         }
     }
 
@@ -100,11 +108,15 @@ class SkipSegment extends PlaybackSubscriber {
                 focusManager.focus(elem);
             }
 
+            // Freitas+: restart the ring countdown only when the button will hide itself
+            elem.classList.remove('skip-button--countdown');
+
             requestAnimationFrame(() => {
                 elem.classList.remove('skip-button-hidden');
 
                 if (!options.keep) {
-                    this.hideTimeout = setTimeout(this.hideSkipButton.bind(this), 8000);
+                    elem.classList.add('skip-button--countdown');
+                    this.hideTimeout = setTimeout(this.hideSkipButton.bind(this), SKIP_BUTTON_TIMEOUT_MS);
                 }
             });
         }
