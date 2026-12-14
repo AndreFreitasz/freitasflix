@@ -268,6 +268,22 @@ body.fp-route .mainDrawerHandle {
     outline-offset: u(3);
 }
 
+/* Old TV engines (Tizen 3 / Chromium 47: no custom properties, so this block is skipped
+   everywhere else) draw outlines square, ignoring border-radius: around pills and rounded
+   cards the focus read as a plain border. There the same purple ring is painted with
+   box-shadow (follows the corners), static colours, no :focus-visible. */
+@supports not (--fp-legacy: 0) {
+    .layout-tv .fp-root :focus {
+        outline: none !important;
+        box-shadow: 0 0 0 u(3) #8b5cf6, 0 0 0 u(7) rgba(139, 92, 246, 0.35);
+    }
+
+    /* cards: the ring goes on the artwork (see the TV performance block), the card stays clear */
+    .layout-tv .fp-root .fp-card:focus {
+        box-shadow: none;
+    }
+}
+
 /* ---------- Header ---------- */
 
 .fp-header {
@@ -2190,7 +2206,8 @@ html.layout-tv {
     transition: background 0.18s, border-color 0.18s;
 
     &:hover,
-    &:focus-visible {
+    &:focus-visible,
+    .layout-tv &:focus {
         background: rgba(255, 255, 255, 0.14);
         border-color: rgba(255, 255, 255, 0.32);
     }
@@ -3060,6 +3077,13 @@ html.layout-tv {
     /* focus ring: solid, no blur */
     .fp-card:focus .fp-card__frame {
         box-shadow: 0 0 0 u(3) var(--fp-purple), 0 0 0 u(7) rgba(139, 92, 246, 0.35);
+    }
+
+    /* old engines: no outline around the card there (square), so the ring also draws it */
+    @supports not (--fp-legacy: 0) {
+        .fp-card:focus .fp-card__frame {
+            box-shadow: 0 0 0 u(3) #8b5cf6, 0 0 0 u(4) rgba(139, 92, 246, 0.35), 0 0 0 u(7) #8b5cf6;
+        }
     }
 
     .fp-title-art {
