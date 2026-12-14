@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="freitasF" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d8b4fe"/>
+      <stop offset="0.35" stop-color="#a855f7"/>
+      <stop offset="0.7" stop-color="#7c3aed"/>
+      <stop offset="1" stop-color="#4338ca"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#freitasF)" stroke="url(#freitasF)" stroke-width="2" stroke-linejoin="round"
+        d="M30 8 H80 Q88 8 88 16 V24 Q88 32 80 32 H46 V39 L77 52.5 Q82 55 77 57.5 L46 71 V84 Q46 92 38 92 H30 Q22 92 22 84 V16 Q22 8 30 8 Z"/>
+</svg>
