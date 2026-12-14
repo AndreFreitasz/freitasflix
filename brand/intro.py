@@ -1,4 +1,4 @@
-"""Render the Freitas+ intro vignette: src/assets/freitas/intro.mp4 (3.5 s, 1920x1080, with sound).
+"""Render the Freitas+ intro vignette: src/assets/freitas/intro.mp4 (3.5 s, 1920x1080, 60 fps, with sound).
 
     python3 brand/intro.py
 
@@ -8,7 +8,6 @@ logo holds, then fades to black. Needs Pillow, numpy, scipy and ffmpeg.
 """
 import math
 import subprocess
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +15,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 REPO = Path(__file__).resolve().parent.parent
 OUT = REPO / 'src/assets/freitas'
-W, H, FPS, DUR = 1920, 1080, 30, 3.5
+W, H, FPS, DUR = 1920, 1080, 60, 3.5
 K = W / 1280                      # every pixel size below was designed at 1280x720
 N = int(FPS * DUR)
 T_HIT = 1.85          # moment the F locks in (bass hit)
@@ -114,11 +113,6 @@ def brush_layer(t):
     return Image.fromarray(a, 'RGBA')
 
 
-def ease_out_back(t, s=1.6):
-    t = min(max(t, 0), 1) - 1
-    return t * t * ((s + 1) * t + s) + 1
-
-
 def ease_out(t):
     t = min(max(t, 0), 1)
     return 1 - (1 - t) ** 3
@@ -132,110 +126,97 @@ def with_alpha(img, a):
     return out
 
 
+_YY, _XX = np.mgrid[0:H, 0:W].astype(np.float32)
+_FALLOFF = np.clip(1 - np.sqrt(((_XX - W / 2) / W) ** 2 * 1.4 + ((_YY - H / 2) / H) ** 2) / 0.55, 0, 1) ** 2
+_BASE = np.array([11, 9, 16], np.float32)
+_GLOW = np.array([76, 29, 149], np.float32)
+
+
 def background(t):
     """Near-black with a violet glow that blooms when the F lands."""
-    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    d = np.sqrt(((xx - W / 2) / W) ** 2 * 1.4 + ((yy - H / 2) / H) ** 2)
-    base = np.array([11, 9, 16], np.float32)
-    glow = np.array([76, 29, 149], np.float32)
     k = 0.18 + (0.55 * math.exp(-max(t - T_HIT, 0) * 2.2) if t >= T_HIT else 0.18 * ease_out(t / T_HIT))
-    m = np.clip(1 - d / 0.55, 0, 1) ** 2 * k
-    rgb = base * (1 - m[..., None]) + glow * m[..., None]
+    m = (_FALLOFF * k)[..., None]
+    rgb = _BASE * (1 - m) + _GLOW * m
     return Image.fromarray(rgb.astype(np.uint8), 'RGB').convert('RGBA')
 
 
-def frame(concept, i):
-    t = i / FPS
-    bg = background(t)
-    canvas = bg.copy()
-    shake = (0, 0)
-    letter_start = [0.25 + j * 0.17 for j in range(6)]
+def ease_out_quint(t):
+    t = min(max(t, 0), 1)
+    return 1 - (1 - t) ** 5
+
+
+def ease_out_expo(t):
+    t = min(max(t, 0), 1)
+    return 1 if t >= 1 else 1 - 2 ** (-10 * t)
+
+
+def paste(canvas, img, x, y):
+    """Composite at a sub-pixel position (no 1-px stair-stepping at the slow end of a move)."""
+    ix, iy = math.floor(x), math.floor(y)
+    fx, fy = x - ix, y - iy
+    if fx or fy:
+        img = img.transform((img.width + 1, img.height + 1), Image.AFFINE, (1, 0, -fx, 0, 1, -fy),
+                            resample=Image.BILINEAR)
+    canvas.alpha_composite(img, (ix, iy), (max(0, -ix), max(0, -iy)))
+
+
+LETTER_START, LETTER_STAGGER, LETTER_DUR = 0.22, 0.14, 0.6
+F_DUR = 0.45
+
+
+def scene(t):
+    """One instant of the intro (no motion blur)."""
+    canvas = background(t)
 
     for j, (l, lx) in enumerate(zip(letters, xs)):
-        p = (t - letter_start[j]) / 0.38
+        p = (t - (LETTER_START + j * LETTER_STAGGER)) / LETTER_DUR
         if p <= 0:
             continue
-        if concept == 'encaixe':
-            dy = (1 - ease_out_back(p)) * 60 * K
-            canvas.alpha_composite(with_alpha(l, ease_out(p * 1.6)), (lx, int(Y0 + dy)))
-        elif concept == 'luz':
-            a = ease_out(p)
-            img = with_alpha(l, a)
-            if p < 1:
-                img = img.filter(ImageFilter.GaussianBlur((1 - a) * 6))
-            canvas.alpha_composite(img, (lx, Y0))
-        else:  # queda
-            dy = -(1 - ease_out_back(p, 1.2)) * 220
-            ang = (1 - ease_out(p)) * (-12 if j % 2 else 12)
-            img = with_alpha(l, ease_out(p * 2)).rotate(ang, resample=Image.BICUBIC, expand=True)
-            canvas.alpha_composite(img, (lx - (img.width - l.width) // 2, int(Y0 + dy - (img.height - l.height) / 2)))
+        dy = (1 - ease_out_quint(p)) * 70 * K
+        paste(canvas, with_alpha(l, ease_out(min(p / 0.55, 1))), lx, Y0 + dy)
 
-    # the F, last
-    fs = T_HIT - 0.32
-    p = (t - fs) / 0.32
+    # the F, last: a long, soft slide in from the left that settles exactly on its place
+    p = (t - (T_HIT - F_DUR)) / F_DUR
     if p > 0:
-        if concept == 'encaixe':
-            dx = (1 - ease_out_back(p, 2.2)) * -360 * K
-            img = F_img
-            if p < 1:  # motion streak
-                streak = with_alpha(F_img, 0.25).filter(ImageFilter.GaussianBlur(8 * K))
-                canvas.alpha_composite(streak, (int(F_X + dx - 40 * K), F_Y))
-            canvas.alpha_composite(with_alpha(img, ease_out(p * 2)), (int(F_X + dx), F_Y))
-        elif concept == 'luz':
-            s = 1 + (1 - ease_out_back(p, 1.8)) * 0.9
-            img = F_img.resize((max(1, int(F_img.width * s)), max(1, int(F_img.height * s))), Image.LANCZOS)
-            img = with_alpha(img, ease_out(p * 1.5))
-            canvas.alpha_composite(img, (int(F_X - (img.width - F_img.width) / 2), int(F_Y - (img.height - F_img.height) / 2)))
-        else:  # queda: F slams from above, squash on impact
-            if t < T_HIT:
-                dy = -(1 - p ** 2) * 420
-                img = F_img
-            else:
-                q = min((t - T_HIT) / 0.25, 1)
-                sq = 1 - 0.12 * math.sin(q * math.pi) * (1 - q)
-                img = F_img.resize((int(F_img.width * (2 - sq)), int(F_img.height * sq)), Image.LANCZOS)
-                dy = F_img.height - img.height
-            canvas.alpha_composite(img, (int(F_X - (img.width - F_img.width) / 2), int(F_Y + dy)))
+        dx = (1 - ease_out_expo(p)) * -340 * K
+        if p < 0.85:  # faint trail while it moves fast
+            trail = with_alpha(F_img, 0.22 * (1 - p)).filter(ImageFilter.GaussianBlur(10 * K))
+            paste(canvas, trail, F_X + dx - 50 * K * (1 - p), F_Y)
+        paste(canvas, with_alpha(F_img, ease_out(min(p / 0.4, 1))), F_X + dx, F_Y)
 
-    if concept == 'encaixe':
-        b = brush_layer(t)
-        if b is not None:
-            canvas.alpha_composite(b, (BRUSH_X, BRUSH_Y))
+    b = brush_layer(t)
+    if b is not None:
+        canvas.alpha_composite(b, (BRUSH_X, BRUSH_Y))
 
-    # impact effects
-    if t >= T_HIT:
+    if t >= T_HIT:  # soft violet bloom behind the F as it locks
         k = t - T_HIT
         fx = Image.new('RGBA', (W, H), (0, 0, 0, 0))
         d = ImageDraw.Draw(fx)
         cx, cy = F_X + F_img.width * 0.55, F_Y + F_img.height * 0.55
-        if concept == 'luz':
-            # light streak fired by the play arm across the letters
-            sx = F_X + F_img.width + k * 2600
-            a = int(220 * math.exp(-k * 3))
-            if sx < W + 200:
-                d.rectangle((sx - 260, cy - 3, sx, cy + 3), fill=(216, 180, 254, a))
-            fx = fx.filter(ImageFilter.GaussianBlur(4))
-        elif concept == 'queda':
-            r = 30 + k * 900
-            a = int(200 * math.exp(-k * 4))
-            d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(168, 85, 247, a), width=6)
-            fx = fx.filter(ImageFilter.GaussianBlur(2))
-            if k < 0.12:
-                shake = (int(math.sin(k * 300) * 6), int(math.cos(k * 260) * 4))
-        else:
-            r = (60 + k * 500) * K
-            a = int(150 * math.exp(-k * 5))
+        r = (60 + k * 500) * K
+        a = int(150 * math.exp(-k * 5))
+        if a > 1:
             d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(139, 92, 246, a // 3))
-            fx = fx.filter(ImageFilter.GaussianBlur(40 * K))
-        canvas.alpha_composite(fx)
+            canvas.alpha_composite(fx.filter(ImageFilter.GaussianBlur(40 * K)))
 
-    # fade out
     if t > 3.1:
-        a = ease_out((t - 3.1) / 0.4)
-        canvas = Image.blend(canvas, Image.new('RGBA', (W, H), (0, 0, 0, 255)), a)
-    if shake != (0, 0):
-        canvas = canvas.transform(canvas.size, Image.AFFINE, (1, 0, -shake[0], 0, 1, -shake[1]))
+        canvas = Image.blend(canvas, Image.new('RGBA', (W, H), (0, 0, 0, 255)), ease_out((t - 3.1) / 0.4))
     return canvas.convert('RGB')
+
+
+def moving(t):
+    last_letter_end = LETTER_START + 5 * LETTER_STAGGER + LETTER_DUR
+    return t < max(last_letter_end, T_HIT) + 0.05 or T_BRUSH <= t <= T_BRUSH + BRUSH_DUR
+
+
+def frame(i):
+    """A video frame; while things move, three sub-frames are averaged (soft motion blur)."""
+    t = i / FPS
+    if not moving(t):
+        return scene(t)
+    dt = 1 / (FPS * 3)
+    acc = sum(np.asarray(scene(t + o * dt), np.float32) for o in (-1, 0, 1)) / 3
+    return Image.fromarray(acc.astype(np.uint8), 'RGB')
 
 
 # ---------- sound ----------
@@ -309,11 +290,11 @@ def main():
         mp4 = OUT / 'intro.mp4'
         proc = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
                                  '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-i', str(wav),
-                                 '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+                                 '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-tune', 'animation', '-pix_fmt', 'yuv420p',
                                  '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', str(mp4)],
                                 stdin=subprocess.PIPE)
         for i in range(N):
-            proc.stdin.write(frame('encaixe', i).tobytes())
+            proc.stdin.write(frame(i).tobytes())
         proc.stdin.close()
         proc.wait()
     print('wrote', mp4)
