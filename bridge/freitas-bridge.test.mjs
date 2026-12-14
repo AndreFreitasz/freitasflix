@@ -94,7 +94,7 @@ describe('prepareSubtitles', () => {
         expect(subtitleUrls()).toEqual(['/Videos/A/a/Subtitles/3/Stream.srt', '/Videos/C/c/Subtitles/2/Stream.srt']);
         expect(calls[0].url).toBe('/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Fields=MediaSources&SortBy=SortName&StartIndex=0&Limit=100');
         expect(calls).toHaveLength(3);
-        for (const c of calls) expect(c.headers['x-emby-token']).toBe('k');
+        for (const c of calls) expect(c.headers.authorization).toBe(`MediaBrowser Client="Freitas+ Bridge", Device="freitas-bridge", DeviceId="freitas-bridge", Version="1.0", Token="k"`);
         expect(result).toEqual({ prepared: 2, failed: 0, skipped: 1 });
     });
 

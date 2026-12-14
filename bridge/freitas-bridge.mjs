@@ -1477,7 +1477,7 @@ function requestSubtitle(item, sub, timeoutMs = SUBTITLE_REQUEST_TIMEOUT_MS) {
     const lib = url.protocol === 'https:' ? https : http;
     return new Promise((resolve, reject) => {
         let timer;
-        const req = lib.request(url, { method: 'GET', headers: { 'X-Emby-Token': config.jellyfinKey } }, res => {
+        const req = lib.request(url, { method: 'GET', headers: jellyfinAuth(config.jellyfinKey) }, res => {
             res.resume(); // the SRT text itself is not needed, only the extraction it triggers
             res.on('error', fail);
             res.on('end', () => {
@@ -1502,7 +1502,7 @@ function requestSubtitle(item, sub, timeoutMs = SUBTITLE_REQUEST_TIMEOUT_MS) {
 
 export async function prepareSubtitles({ now = () => new Date(), done = new Set(), timeoutMs = SUBTITLE_REQUEST_TIMEOUT_MS } = {}) {
     const result = { prepared: 0, failed: 0, skipped: 0 };
-    const headers = { 'X-Emby-Token': config.jellyfinKey };
+    const headers = jellyfinAuth(config.jellyfinKey);
     const pageSize = 100;
     for (let start = 0; ; start += pageSize) {
         const page = await fetchJson(`${config.jellyfin}/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Fields=MediaSources&SortBy=SortName&StartIndex=${start}&Limit=${pageSize}`, { headers }, 60000);
