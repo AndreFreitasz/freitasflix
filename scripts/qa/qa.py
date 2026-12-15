@@ -7,7 +7,8 @@ Platforms
   tv          Samsung 2023+ (modern Chromium), 1920x1080 CSS px
   tv-legacy   Samsung 2017 (Tizen 3 / Chromium 47): CSS stripped of what it cannot
               parse, no scroll option objects, the app's focus preventScroll polyfill
-  firetv      Fire TV WebView: 960x540 CSS px at density 2, Fire TV user agent
+  firetv      Fire TV WebView: 960x540 CSS px at density 2, Fire TV user agent, viewport
+              meta honoured (the app's wide viewport) so the page lays out at 1920
   phone       iPhone-sized touch screen, 390x844 at density 3
   desktop     1440x900 browser
 
@@ -40,7 +41,8 @@ FIRETV_UA = 'Mozilla/5.0 (Linux; Android 9; AFTKA Build/PS7633; wv) AppleWebKit/
 PLATFORMS = {
     'tv': dict(viewport={'width': 1920, 'height': 1080}, tv=True),
     'tv-legacy': dict(viewport={'width': 1920, 'height': 1080}, tv=True, legacy=True),
-    'firetv': dict(viewport={'width': 960, 'height': 540}, device_scale_factor=2, user_agent=FIRETV_UA, tv=True),
+    # is_mobile: honours the page's viewport meta, like the Fire TV app's WebView (wide viewport on)
+    'firetv': dict(viewport={'width': 960, 'height': 540}, device_scale_factor=2, is_mobile=True, user_agent=FIRETV_UA, tv=True, firetv=True),
     'phone': dict(viewport={'width': 390, 'height': 844}, device_scale_factor=3, is_mobile=True, has_touch=True),
     'desktop': dict(viewport={'width': 1440, 'height': 900}),
 }
@@ -66,6 +68,8 @@ def build(work):
     node(os.path.join(HERE, 'bundle-nav.cjs'), os.path.join(work, 'nav.js'))
     subprocess.run([ 'node', '-e', "require(%r)('esbuild').buildSync({entryPoints:[%r],bundle:true,format:'iife',globalName:'BN',outfile:%r,target:'chrome58'})" % (
         os.path.join(HERE, 'deps.cjs'), os.path.join(REPO, 'src/apps/freitas/backNav.ts'), os.path.join(work, 'backnav.js')) ], check=True)
+    subprocess.run([ 'node', '-e', "require(%r)('esbuild').buildSync({entryPoints:[%r],bundle:true,format:'iife',globalName:'FT',outfile:%r,target:'chrome58'})" % (
+        os.path.join(HERE, 'deps.cjs'), os.path.join(REPO, 'src/apps/freitas/firetv.ts'), os.path.join(work, 'firetv.js')) ], check=True)
     for f in ('logo.png',):
         with open(os.path.join(HERE, 'fixtures', f), 'rb') as a, open(os.path.join(work, f), 'wb') as b:
             b.write(a.read())
@@ -85,7 +89,10 @@ def fixture(work, page, platform):
 
 def open_page(browser, work, page, platform, errors):
     p = PLATFORMS[platform]
-    ctx = browser.new_context(**{k: v for k, v in p.items() if k not in ('tv', 'legacy')})
+    ctx = browser.new_context(**{k: v for k, v in p.items() if k not in ('tv', 'legacy', 'firetv')})
+    if p.get('firetv'):
+        # what src/index.jsx does at startup
+        ctx.add_init_script(open(os.path.join(work, 'firetv.js')).read() + "\ndocument.addEventListener('DOMContentLoaded', function () { FT.fireTvViewport(document, navigator.userAgent); });")
     pg = ctx.new_page()
     pg.on('pageerror', lambda e: errors.append(str(e).split('\n')[0]))
     pg.goto(fixture(work, page, platform))
@@ -190,7 +197,8 @@ def font_checks(browser, work, out):
     for platform in TV_PLATFORMS:
         errors = []
         ctx, pg = open_page(browser, work, 'home', platform, errors)
-        fs, vh = pg.evaluate("() => [parseFloat(getComputedStyle(document.documentElement).fontSize), innerHeight]")
+        fs, vh, vw = pg.evaluate("() => [parseFloat(getComputedStyle(document.documentElement).fontSize), innerHeight, innerWidth]")
+        check('layout width %s: %d CSS px (Samsung apps lay out at 1920)' % (platform, vw), vw == 1920)
         check('font %s: base %.1fpx for %dpx height (player, subtitles, menus scale with the screen)' % (platform, fs, vh),
               abs(fs / vh - 0.025) < 0.002, 'expected %.1fpx' % (vh * 0.025))
         ctx.close()
@@ -219,7 +227,7 @@ def back_checks(browser, work, out):
                                     ('same title with and without serverId', [ '#/home', '#/titulo?id=1&serverId=s', '#/titulo?id=1', '#/titulo?serverId=s&id=1' ], '#/home'),
                                     ('another title before', [ '#/titulo?id=2', '#/titulo?id=1', '#/titulo?id=1' ], '#/titulo?id=2')):
         errors = []
-        ctx = browser.new_context(**{k: v for k, v in PLATFORMS['phone'].items() if k != 'tv'})
+        ctx = browser.new_context(**{k: v for k, v in PLATFORMS['phone'].items() if k not in ('tv', 'legacy', 'firetv')})
         pg = ctx.new_page()
         pg.on('pageerror', lambda e: errors.append(str(e)))
         pg.goto('file://' + os.path.join(work, 'back.html'))

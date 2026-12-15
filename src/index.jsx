@@ -1,6 +1,8 @@
 // Import legacy browser polyfills
 import 'lib/legacy';
 
+import { fireTvViewport } from 'apps/freitas/firetv';
+
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -47,6 +49,9 @@ import './styles/livetv.scss';
 import './styles/dashboard.scss';
 import './styles/detailtable.scss';
 import './styles/librarybrowser.scss';
+
+// Fire TV: lay the page out at the TV width, like the Samsung apps (apps/freitas/firetv)
+fireTvViewport(document, navigator.userAgent);
 
 async function init() {
     // Log current version to console to help out with issue triage and debugging

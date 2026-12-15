@@ -9,7 +9,7 @@ python3 scripts/qa/qa.py --only nav,focus
 |---|---|
 | `tv` | Samsung 2023+ (modern Chromium), 1920x1080 |
 | `tv-legacy` | Samsung 2017, Tizen 3 / Chromium 47: CSS it cannot parse is dropped (`sim-chromium47.cjs`), no scroll option objects (`runtime/stub-chromium47.js`), the app's focus preventScroll polyfill |
-| `firetv` | Fire TV WebView: 960x540 CSS px at density 2, Fire TV user agent |
+| `firetv` | Fire TV WebView: 960x540 CSS px at density 2, Fire TV user agent; runs the app's viewport code, so it must lay out at 1920 like the Samsung apps |
 | `phone` | iPhone-sized touch screen, 390x844 |
 | `desktop` | 1440x900 |
 

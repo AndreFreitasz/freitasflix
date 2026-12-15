@@ -9,6 +9,8 @@ Freitas+, so the app shows Freitas+. This only changes what is around it:
   - listed on the Fire TV / Android TV home screen (leanback launcher, no touchscreen)
   - videos play in Freitas+'s web player by default (its controls work with the remote)
   - no battery-optimization prompt (its OK button can't be reached with a TV remote)
+  - TV-width layout: wide viewports on (the web asks for 1920 CSS px on Fire TV, like the
+    Samsung apps) and text at 100 % whatever the system font size
 
 Usage: brand.py <jellyfin-android dir> <freitasflix dir>
 """
@@ -80,6 +82,15 @@ def main():
     # and on a TV its OK button can't be reached with the remote, so the bar never goes away.
     edit(kotlin / 'webapp/WebViewFragment.kt',
          lambda t: t.replace('                requestNoBatteryOptimizations(webViewBinding.root)\n', '', 1))
+
+    # TV-width layout: honour the page's viewport width (apps/freitas/firetv.ts asks for
+    # 1920 on Fire TV) and fit it to the screen; text not scaled by the system font size.
+    edit(kotlin / 'webapp/WebViewFragment.kt',
+         lambda t: t.replace('        settings.applyDefault()\n',
+                             '        settings.applyDefault()\n'
+                             '        settings.useWideViewPort = true\n'
+                             '        settings.loadWithOverviewMode = true\n'
+                             '        settings.textZoom = 100\n', 1))
 
 
 if __name__ == '__main__':

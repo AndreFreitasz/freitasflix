@@ -1,4 +1,5 @@
 import { SubtitleStylingOption } from 'apps/legacy/features/playback/constants/subtitleStylingOption';
+import { isFireTv } from 'apps/freitas/firetv';
 import browser from 'scripts/browser';
 import type { UserSettings } from 'scripts/settings/userSettings';
 
@@ -25,6 +26,10 @@ export function useCustomSubtitles(userSettings: UserSettings) {
             if ((browser.tizenVersion && browser.tizenVersion >= 5) || browser.web0s) {
                 return true;
             }
+
+            // Freitas+: Fire TV's native Android cues size themselves off the video and came
+            // out about twice the size of the Samsung apps'; drawn by us they follow the TV sizing
+            if (isFireTv(navigator.userAgent)) return true;
 
             if (browser.edge) {
                 return true;
