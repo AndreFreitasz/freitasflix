@@ -3276,3 +3276,129 @@ html.layout-tv {
         margin-top: u(8);
     }
 }
+
+/* ---------- TV focus: lift and glow ----------
+   One look for everything the remote can reach: a thin purple ring with a soft glow that
+   fades in. Cards get no ring of their own: only the artwork lifts (scale) and glows, so
+   rank and wide cards never show a second, square box around the number or caption.
+   Cheap on purpose: one element animates per key press (transform + box-shadow, 0.18 s),
+   and no blur on old engines (Chromium 47), where only the lift animates. */
+$fp-ring: #8b5cf6;
+
+.layout-tv .fp-root {
+    :focus {
+        outline: none !important;
+        box-shadow: 0 0 0 u(2) $fp-ring, 0 0 u(18) u(2) rgba(139, 92, 246, 0.5);
+    }
+
+    .fp-btn-play,
+    .fp-btn-round,
+    .fp-btn-icon,
+    .fp-btn-ghost,
+    .fp-btn-dl,
+    .fp-chip,
+    .fp-tab,
+    .fp-season,
+    .fp-track,
+    .fp-ep,
+    .fp-person,
+    .fp-nav__item {
+        transition: box-shadow 0.18s ease-out, transform 0.18s ease-out;
+    }
+
+    .fp-btn-play:focus,
+    .fp-btn-round:focus,
+    .fp-btn-icon:focus,
+    .fp-btn-ghost:focus,
+    .fp-btn-dl:focus,
+    .fp-chip:focus,
+    .fp-tab:focus,
+    .fp-season:focus,
+    .fp-track:focus,
+    .fp-nav__item:focus {
+        transform: scale(1.06);
+    }
+
+    .fp-ep:focus {
+        transform: scale(1.02);
+    }
+
+    /* cast: the photo carries the focus, like the cards */
+    .fp-person:focus {
+        box-shadow: none;
+    }
+
+    .fp-person__avatar {
+        transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.3, 1), box-shadow 0.2s ease-out;
+    }
+
+    .fp-person:focus .fp-person__avatar {
+        transform: scale(1.08);
+        box-shadow: 0 0 0 u(2) $fp-ring, 0 0 u(18) u(2) rgba(139, 92, 246, 0.55);
+    }
+
+    /* cards: nothing on the card itself, the artwork carries the focus */
+    .fp-card:focus {
+        box-shadow: none;
+        transform: none;
+    }
+
+    .fp-card__frame {
+        transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.3, 1), box-shadow 0.2s ease-out;
+    }
+
+    .fp-card:focus .fp-card__frame {
+        transform: scale(1.06);
+        box-shadow: 0 0 0 u(2) $fp-ring, 0 0 u(22) u(3) rgba(139, 92, 246, 0.55), 0 u(14) u(34) rgba(0, 0, 0, 0.5);
+    }
+
+    /* room for the lift and the glow inside rows (they clip vertically), same layout */
+    .fp-scroller {
+        padding-top: u(26);
+        margin-top: u(-14);
+        padding-bottom: u(34);
+        margin-bottom: u(-12);
+    }
+}
+
+/* Old TV engines: same lift, a solid ring without blur, nothing but transform animates */
+@supports not (--fp-legacy: 0) {
+    .layout-tv .fp-root {
+        :focus {
+            box-shadow: 0 0 0 u(2) #8b5cf6, 0 0 0 u(6) rgba(139, 92, 246, 0.3);
+        }
+
+        .fp-btn-play,
+        .fp-btn-round,
+        .fp-btn-icon,
+        .fp-btn-ghost,
+        .fp-btn-dl,
+        .fp-chip,
+        .fp-tab,
+        .fp-season,
+        .fp-track,
+        .fp-ep,
+        .fp-person,
+        .fp-nav__item {
+            transition: transform 0.15s ease-out;
+        }
+
+        .fp-card:focus,
+        .fp-person:focus {
+            box-shadow: none;
+        }
+
+        .fp-card__frame,
+        .fp-person__avatar {
+            transition: transform 0.15s ease-out;
+        }
+
+        .fp-person:focus .fp-person__avatar {
+            box-shadow: 0 0 0 u(2) #8b5cf6, 0 0 0 u(6) rgba(139, 92, 246, 0.3);
+        }
+
+        .fp-card:focus .fp-card__frame {
+            box-shadow: 0 0 0 u(2) #8b5cf6, 0 0 0 u(6) rgba(139, 92, 246, 0.3);
+        }
+    }
+}
