@@ -4,7 +4,6 @@ import React, { type FC, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 
 import layoutManager from 'components/layoutManager';
-import { appRouter } from 'components/router/appRouter';
 import { useApi } from 'hooks/useApi';
 
 import {
@@ -31,6 +30,7 @@ import WatchlistButton from '../components/WatchlistButton';
 import { TrackPickers, useTrackSelection } from '../components/Tracks';
 import FreitasPage from '../components/Layout';
 import { applyScroll } from '../focusScroll';
+import { browserBackHistory, goBackToPreviousPage } from '../backNav';
 import { isRestoring, pageKey, useIsRestoring, usePageState } from '../pageMemory';
 import { type PlayTracks, playItem, playTrailer } from '../playback';
 import { useItemDetails } from '../ratings';
@@ -162,13 +162,9 @@ const SeriesDownloadButton: FC<{ missing: number, onClick: () => void, focusOnTv
 
 export const BackButton: FC = () => {
     const onClick = useCallback(() => {
-        if (window.history.length > 1) {
-            appRouter.back().catch(() => {
-                window.location.hash = '#/home';
-            });
-        } else {
-            window.location.hash = '#/home';
-        }
+        void goBackToPreviousPage(browserBackHistory).then(moved => {
+            if (!moved) window.location.hash = '#/home';
+        });
     }, []);
     return (
         <button type='button' className='fp-back fp-glass' onClick={onClick}>
