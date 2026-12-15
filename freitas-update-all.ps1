@@ -40,11 +40,14 @@ function Add-Result($what, $ok, $note) { $results.Add([pscustomobject]@{ Disposi
 
 # 1. Servidor
 if (-not $SkipServer) {
-    if ($Server -like "USUARIO@*") { Write-Host "Ajuste `$Server no topo do script (usuário do servidor)." -ForegroundColor Yellow; exit 2 }
+    if ($Server -like "USUARIO@*") { Add-Result "Servidor" $false "ajuste `$Server no topo do script" } else {
     Write-Host "`n== Servidor ($Server) ==" -ForegroundColor Cyan
     Write-Host "O Jellyfin vai reiniciar. O servidor pode pedir a senha do sudo." -ForegroundColor Yellow
-    ssh -t $Server $UpdateCmd
-    Add-Result "Servidor" ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -eq 0) { "web, celulares e Fire TV atualizados" } else { "o comando de atualização falhou (código $LASTEXITCODE)" })
+    try {
+        ssh -t $Server $UpdateCmd
+        Add-Result "Servidor" ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -eq 0) { "web, celulares e Fire TV atualizados" } else { "falhou (código $LASTEXITCODE): servidor ligado? senha certa?" })
+    } catch { Add-Result "Servidor" $false "não deu para rodar o ssh: $($_.Exception.Message)" }
+    }
 }
 
 # 2. TVs Samsung
@@ -61,21 +64,24 @@ if (-not $SkipTVs) {
     if ($TVs.Count) {
         $wgt = Join-Path $env:TEMP "Freitas-Samsung.wgt"
         Write-Host "Baixando o Freitas-Samsung.wgt mais novo..."
-        Invoke-WebRequest "$Release/Freitas-Samsung.wgt" -OutFile $wgt -UseBasicParsing
+        try { Invoke-WebRequest "$Release/Freitas-Samsung.wgt" -OutFile $wgt -UseBasicParsing -ErrorAction Stop }
+        catch {
+            foreach ($name in $TVs.Keys) { Add-Result "TV $name" $false "não deu para baixar o .wgt (internet?): $($_.Exception.Message)" }
+            $TVs = @{}
+        }
         foreach ($name in $TVs.Keys) {
             $ip = $TVs[$name]
             Write-Host "`n-- TV $name ($ip) --"
-            if (-not (Test-Connection $ip -Count 1 -Quiet)) { Add-Result "TV $name" $false "não respondeu: a TV está ligada e na mesma rede?"; continue }
-            $cliArgs = @("install", $wgt, "--tv", $ip, "--yes")
-            if ($Replace) { $cliArgs += "--replace" }
-            & $Cli @cliArgs
-            switch ($LASTEXITCODE) {
-                0 { Add-Result "TV $name" $true "Freitas+ instalado" }
-                default {
-                    $hint = "veja a mensagem acima; se for 'debug port not responding', tire a TV da tomada por 30 s e rode de novo com -SkipServer"
-                    Add-Result "TV $name" $false $hint
+            try {
+                if (-not (Test-Connection $ip -Count 2 -Quiet -ErrorAction Stop)) { Add-Result "TV $name" $false "desligada ou fora da rede; ligue e rode de novo com -SkipServer"; continue }
+                $cliArgs = @("install", $wgt, "--tv", $ip, "--yes")
+                if ($Replace) { $cliArgs += "--replace" }
+                & $Cli @cliArgs
+                switch ($LASTEXITCODE) {
+                    0 { Add-Result "TV $name" $true "Freitas+ instalado" }
+                    default { Add-Result "TV $name" $false "falhou (código $LASTEXITCODE), veja a mensagem acima; 'debug port not responding': tire da tomada 30 s e rode com -SkipServer; 'Already on the TV': rode com -SkipServer -Replace" }
                 }
-            }
+            } catch { Add-Result "TV $name" $false "erro: $($_.Exception.Message)" }
         }
     }
 }
@@ -84,16 +90,24 @@ if (-not $SkipTVs) {
 if ($FireTv) {
     Write-Host "`n== Fire TV ($FireTv) ==" -ForegroundColor Cyan
     if (Get-Command adb -ErrorAction SilentlyContinue) {
-        adb connect "${FireTv}:5555" | Out-Null
-        adb -s "${FireTv}:5555" shell am force-stop br.freitas.plus
-        adb -s "${FireTv}:5555" shell monkey -p br.freitas.plus -c android.intent.category.LEANBACK_LAUNCHER 1 | Out-Null
-        Add-Result "Fire TV" ($LASTEXITCODE -eq 0) "app reaberto com a versão nova"
+        try {
+            $c = adb connect "${FireTv}:5555" 2>&1 | Out-String
+            if ($c -notmatch "connected") { Add-Result "Fire TV" $false "não conectou (desligado ou Depuração ADB desligada): feche e abra o app no Fire TV" }
+            else {
+                adb -s "${FireTv}:5555" shell am force-stop br.freitas.plus
+                adb -s "${FireTv}:5555" shell monkey -p br.freitas.plus -c android.intent.category.LEANBACK_LAUNCHER 1 | Out-Null
+                Add-Result "Fire TV" ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -eq 0) { "app reaberto com a versão nova" } else { "não reabriu: feche e abra o app no Fire TV" })
+            }
+        } catch { Add-Result "Fire TV" $false "erro: $($_.Exception.Message)" }
     } else {
         Add-Result "Fire TV" $false "adb não instalado: feche e abra o app no Fire TV"
     }
 }
 
 Write-Host "`n== Resumo ==" -ForegroundColor Cyan
-$results | Format-Table -AutoSize
+foreach ($r in $results) {
+    $color = if ($r.Resultado -eq "OK") { "Green" } else { "Red" }
+    Write-Host ("{0,-8} {1,-12} {2}" -f $r.Resultado, $r.Dispositivo, $r.Detalhe) -ForegroundColor $color
+}
 Write-Host "Celulares: feche o app por completo e abra de novo."
 if ($results | Where-Object { $_.Resultado -ne "OK" }) { exit 1 }
