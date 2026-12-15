@@ -1,3 +1,5 @@
+import { fireTvHdr10 } from 'apps/freitas/firetv';
+
 import browser from './browser';
 import appSettings from './settings/appSettings';
 import * as userSettings from './settings/userSettings';
@@ -244,9 +246,15 @@ function supportsVc1(videoTestElement) {
     return browser.tizen || browser.web0s || browser.edgeUwp || videoTestElement.canPlayType('video/mp4; codecs="vc-1"').replace(/no/, '');
 }
 
+/** Freitas+: Fire TV plays HDR10 itself (see apps/freitas/firetv) */
+function isFireTvWithHdr10() {
+    return typeof document !== 'undefined' && fireTvHdr10(document.createElement('video'), navigator.userAgent);
+}
+
 function supportsHdr10(options) {
     // eslint-disable-next-line no-constant-binary-expression, sonarjs/no-redundant-boolean
     return options.supportsHdr10 ?? (false
+            || isFireTvWithHdr10()
             || browser.vidaa
             || browser.tizen
             || browser.web0s
@@ -1246,7 +1254,8 @@ export default function (options) {
         vp9VideoRangeTypes += '|HDR10|HDR10Plus';
         av1VideoRangeTypes += '|HDR10|HDR10Plus';
 
-        if (browser.tizenVersion >= 3 || browser.vidaa || isWebOsWithoutDolbyVision) {
+        // Freitas+: Fire TV plays the HDR10 layer of Dolby Vision files too (no server conversion)
+        if (browser.tizenVersion >= 3 || browser.vidaa || isWebOsWithoutDolbyVision || isFireTvWithHdr10()) {
             // Tizen TV does not support Dolby Vision at all, but it can safely play the HDR fallback.
             // LG TVs that don't support Dolby Vision still can play the HDR fallback without issues.
             // Advertising the support so that the server doesn't have to remux.

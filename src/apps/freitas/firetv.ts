@@ -36,3 +36,15 @@ export function fireTvViewport(doc: ViewportDoc, userAgent: string): boolean {
     }
     return true;
 }
+
+/**
+ * Fire TV plays HDR10 itself (and the HDR10 layer of most Dolby Vision files), but the
+ * web player's rules count it as a phone browser without HDR, so the server converted
+ * 4K HDR on its CPU (about 7 fps on the homelab: constant stalls, washed-out colours).
+ * True when this is a Fire TV that decodes 10-bit HEVC (Main10), which HDR10 needs.
+ */
+export function fireTvHdr10(video: { canPlayType?: (type: string) => string }, userAgent: string): boolean {
+    if (!isFireTv(userAgent) || !video.canPlayType) return false;
+    return [ 'hvc1.2.4.L153', 'hev1.2.4.L153', 'hvc1.2.4.L150', 'hev1.2.4.L150' ]
+        .some(codec => !!video.canPlayType?.(`video/mp4; codecs="${codec}"`).replace(/no/, ''));
+}
