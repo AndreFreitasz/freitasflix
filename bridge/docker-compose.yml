@@ -28,6 +28,10 @@ services:
       # Sonarr (séries): Settings > General > API Key
       SONARR_URL: "http://192.168.1.250:8989"
       SONARR_API_KEY: "TROQUE"
+      # pastas raiz para pedidos feitos pelo Freitas+ (iguais às de Settings > Media Management)
+      # RADARR_ROOT_FOLDER: "/data2/Streaming/Movies"
+      # SONARR_ROOT_FOLDER: "/data2/Streaming/Series"
+      # SONARR_ANIME_ROOT_FOLDER: "/data2/Streaming/Animes"
       # Prowlarr: Settings > General > API Key
       PROWLARR_URL: "http://192.168.1.250:9696"
       PROWLARR_API_KEY: "TROQUE"

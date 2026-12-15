@@ -22,6 +22,7 @@
  *   RADARR_ROOT_FOLDER    first root folder in Radarr
  *   RADARR_QUALITY_PROFILE  name; first profile in Radarr when empty
  *   SONARR_ROOT_FOLDER / SONARR_QUALITY_PROFILE            (same, for Sonarr)
+ *   SONARR_ANIME_ROOT_FOLDER  root folder for animes; SONARR_ROOT_FOLDER when empty
  *   ALLOW_DOWNLOAD        admins | all | comma separated user names   (default admins)
  *   TMDB_LANGUAGE         pt-BR
  *   TMDB_REGION           BR
@@ -67,6 +68,7 @@ export const config = {
     qbitMovieCategory: env.QBIT_MOVIE_CATEGORY || 'radarr',
     qbitTvCategory: env.QBIT_TV_CATEGORY || 'tv-sonarr',
     sonarrRoot: env.SONARR_ROOT_FOLDER || '',
+    sonarrAnimeRoot: env.SONARR_ANIME_ROOT_FOLDER || '',
     sonarrProfile: env.SONARR_QUALITY_PROFILE || '',
     radarrRoot: env.RADARR_ROOT_FOLDER || '',
     radarrProfile: env.RADARR_QUALITY_PROFILE || '',
@@ -998,6 +1000,19 @@ function ensureSonarrSeries(tmdbId) {
     return seriesSetup.get(key);
 }
 
+/**
+ * Sonarr root folder for a new series: the configured anime folder for animes, the
+ * configured series folder otherwise. Unconfigured, it goes by the folder names (an
+ * "Animes" folder only for animes) and then by Sonarr's first folder.
+ */
+export function pickSonarrRoot(anime, cfg, roots) {
+    if (anime && cfg.sonarrAnimeRoot) return cfg.sonarrAnimeRoot;
+    if (cfg.sonarrRoot) return cfg.sonarrRoot;
+    const paths = (roots || []).map(r => r.path);
+    const isAnimeFolder = p => /anime/i.test(p.split('/').filter(Boolean).pop() || '');
+    return paths.find(p => isAnimeFolder(p) === anime) || paths[0];
+}
+
 async function addSonarrSeries(tmdbId) {
     const { tvdbId, series } = await sonarrSeriesByTmdb(tmdbId);
     if (series) return series;
@@ -1008,11 +1023,11 @@ async function addSonarrSeries(tmdbId) {
     const profiles = await cached('sonarr:profiles', 60000, () => sonarr('/api/v3/qualityprofile'));
     // Sonarr v3 also needs a language profile (v4 removed it)
     const langs = await cached('sonarr:langs', 60000, () => sonarr('/api/v3/languageprofile').catch(() => null));
-    const rootFolderPath = config.sonarrRoot || roots?.[0]?.path;
     const profile = profiles?.find(x => x.name.toLowerCase() === config.sonarrProfile.toLowerCase()) || profiles?.[0];
-    if (!rootFolderPath || !profile) throw new HttpError(503, 'Configure uma pasta raiz e um perfil de qualidade no Sonarr.');
     const details = await tmdb(`/tv/${tmdbId}`, {}, 24 * 3600000).catch(() => null);
     const anime = details?.original_language === 'ja' && (details?.genres || []).some(g => g.id === 16);
+    const rootFolderPath = pickSonarrRoot(anime, config, roots);
+    if (!rootFolderPath || !profile) throw new HttpError(503, 'Configure uma pasta raiz e um perfil de qualidade no Sonarr.');
     // Not monitored: nothing is downloaded unless the user picks it (or turns on "Acompanhar").
     const added = await sonarr('/api/v3/series', {
         method: 'POST',

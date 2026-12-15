@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { assembleWatchlist, cached, config, createWatchlistStore, embeddedTextSubtitle, inPrepWindow, parseHour, prepareSubtitles, shouldPrune } from './freitas-bridge.mjs';
+import { assembleWatchlist, cached, config, createWatchlistStore, embeddedTextSubtitle, inPrepWindow, parseHour, pickSonarrRoot, prepareSubtitles, shouldPrune } from './freitas-bridge.mjs';
 
 const sub = (index, extra) => ({ Type: 'Subtitle', Index: index, ...extra });
 const withSubs = (id, msId, streams) => ({ Id: id, MediaSources: [{ Id: msId, MediaStreams: streams }] });
@@ -334,5 +334,31 @@ describe('cached', () => {
         await expect(cached('k-rej', 1000, fn)).rejects.toThrow('x');
         expect(await cached('k-rej', 1000, fn)).toBe('ok');
         expect(calls).toBe(2);
+    });
+});
+
+describe('pickSonarrRoot', () => {
+    const roots = [ { path: '/data/Streaming/Animes' }, { path: '/data/Streaming/Series' }, { path: '/data2/Streaming/Animes' }, { path: '/data2/Streaming/Series' } ];
+
+    it('sends animes to the anime folder and other series to the series folder, as configured', () => {
+        const cfg = { sonarrRoot: '/data2/Streaming/Series', sonarrAnimeRoot: '/data2/Streaming/Animes' };
+        expect(pickSonarrRoot(true, cfg, roots)).toBe('/data2/Streaming/Animes');
+        expect(pickSonarrRoot(false, cfg, roots)).toBe('/data2/Streaming/Series');
+    });
+
+    it('uses the series folder for animes too when no anime folder is configured', () => {
+        expect(pickSonarrRoot(true, { sonarrRoot: '/data2/Streaming/Series', sonarrAnimeRoot: '' }, roots)).toBe('/data2/Streaming/Series');
+    });
+
+    it('without configuration, never sends a regular series to a folder named Animes', () => {
+        const cfg = { sonarrRoot: '', sonarrAnimeRoot: '' };
+        expect(pickSonarrRoot(false, cfg, roots)).toBe('/data/Streaming/Series');
+        expect(pickSonarrRoot(true, cfg, roots)).toBe('/data/Streaming/Animes');
+    });
+
+    it('falls back to the first folder when names do not tell', () => {
+        const cfg = { sonarrRoot: '', sonarrAnimeRoot: '' };
+        expect(pickSonarrRoot(true, cfg, [ { path: '/tv' } ])).toBe('/tv');
+        expect(pickSonarrRoot(false, cfg, [])).toBeUndefined();
     });
 });
