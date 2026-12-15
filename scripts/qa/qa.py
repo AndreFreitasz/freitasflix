@@ -216,6 +216,7 @@ def back_checks(browser, work, out):
     open(os.path.join(work, 'back.html'), 'w').write(BACK_PAGE)
     for case, entries, expected in (('title repeated 3 times', [ '#/home', '#/titulo?id=1', '#/titulo?id=1', '#/titulo?id=1' ], '#/home'),
                                     ('single title', [ '#/home', '#/titulo?id=1' ], '#/home'),
+                                    ('same title with and without serverId', [ '#/home', '#/titulo?id=1&serverId=s', '#/titulo?id=1', '#/titulo?serverId=s&id=1' ], '#/home'),
                                     ('another title before', [ '#/titulo?id=2', '#/titulo?id=1', '#/titulo?id=1' ], '#/titulo?id=2')):
         errors = []
         ctx = browser.new_context(**{k: v for k, v in PLATFORMS['phone'].items() if k != 'tv'})

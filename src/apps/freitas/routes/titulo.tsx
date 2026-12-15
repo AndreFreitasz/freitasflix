@@ -1,6 +1,6 @@
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
 import { ImageType } from '@jellyfin/sdk/lib/generated-client/models/image-type';
-import React, { type FC, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { type FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 
 import layoutManager from 'components/layoutManager';
@@ -31,6 +31,7 @@ import { TrackPickers, useTrackSelection } from '../components/Tracks';
 import FreitasPage from '../components/Layout';
 import { applyScroll } from '../focusScroll';
 import { browserBackHistory, goBackToPreviousPage } from '../backNav';
+import { navLog } from '../navLog';
 import { isRestoring, pageKey, useIsRestoring, usePageState } from '../pageMemory';
 import { type PlayTracks, playItem, playTrailer } from '../playback';
 import { useItemDetails } from '../ratings';
@@ -161,16 +162,57 @@ const SeriesDownloadButton: FC<{ missing: number, onClick: () => void, focusOnTv
 };
 
 export const BackButton: FC = () => {
+    const [ log, setLog ] = useState<string[]>();
+    const pressTimer = useRef<number>();
+    const longPressed = useRef(false);
+
     const onClick = useCallback(() => {
-        void goBackToPreviousPage(browserBackHistory).then(moved => {
-            if (!moved) window.location.hash = '#/home';
+        if (longPressed.current) {
+            longPressed.current = false;
+            return;
+        }
+        const nav = navLog();
+        nav.note('voltar', 'tap at ' + window.location.hash);
+        void goBackToPreviousPage(browserBackHistory, 5, step => nav.note('voltar', step)).then(moved => {
+            if (!moved) {
+                nav.note('voltar', 'nothing before: home');
+                window.location.hash = '#/home';
+            }
         });
     }, []);
+
+    // diagnostics: a long press shows the navigation log (for the iPhone app)
+    const onPointerDown = useCallback(() => {
+        window.clearTimeout(pressTimer.current);
+        pressTimer.current = window.setTimeout(() => {
+            longPressed.current = true;
+            const t0 = navLog().entries()[0]?.t || 0;
+            setLog(navLog().entries().map(e => `${((e.t - t0) / 1000).toFixed(1)}s  ${e.type}  len=${e.length}  ${e.url}`));
+        }, 1200);
+    }, []);
+    const onPointerUp = useCallback(() => window.clearTimeout(pressTimer.current), []);
+
     return (
-        <button type='button' className='fp-back fp-glass' onClick={onClick}>
-            <Icon name='chevronLeft' size={20} className='' />
-            <span>Voltar</span>
-        </button>
+        <>
+            <button
+                type='button'
+                className='fp-back fp-glass'
+                onClick={onClick}
+                onPointerDown={onPointerDown}
+                onPointerUp={onPointerUp}
+                onPointerCancel={onPointerUp}
+                onContextMenu={e => e.preventDefault()}
+            >
+                <Icon name='chevronLeft' size={20} className='' />
+                <span>Voltar</span>
+            </button>
+            {log && (
+                <div className='fp-navlog' role='dialog' aria-label='Histórico de navegação'>
+                    <pre>{`history.length=${window.history.length}\n` + log.join('\n')}</pre>
+                    <button type='button' className='fp-btn-play' onClick={() => setLog(undefined)}>Fechar</button>
+                </div>
+            )}
+        </>
     );
 };
 

@@ -4,6 +4,7 @@ import layoutManager from 'components/layoutManager';
 import Page from 'components/Page';
 import inputManager from 'scripts/inputManager';
 
+import { navLog } from '../navLog';
 import { useFocusMemory } from '../pageMemory';
 import { installTvNav } from '../tvNav';
 import { ensureVisibleSoon } from '../utils';
@@ -11,6 +12,9 @@ import { ensureVisibleSoon } from '../utils';
 import Header from './Header';
 
 import '../freitas.scss';
+
+// start recording navigation as soon as the first Freitas+ page loads (Voltar diagnostics)
+navLog();
 
 interface FreitasPageProps {
     id: string
