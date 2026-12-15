@@ -12,6 +12,14 @@ html {
     @media all and (min-height: 1000px) {
         font-size: 27px;
     }
+
+    /* TVs: Jellyfin's own screens (player controls, subtitles, menus) are sized in em, so
+       tie the base size to the screen height. Samsung web apps lay out at 1080 CSS px
+       (27px, as above), but the Fire TV WebView lays out at 540 (density 2) and fell back
+       to the 16px default, which made everything in the player look oversized. */
+    &.layout-tv {
+        font-size: 2.5vh;
+    }
 }
 
 h1 {
