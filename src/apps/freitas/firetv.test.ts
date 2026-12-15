@@ -17,7 +17,7 @@ function fakeDoc(content?: string) {
     return {
         querySelector: () => meta,
         createElement: () => ({ name: '', content: '', setAttribute(k: string, v: string) {
-            (this as Record<string, string>)[k] = v;
+            (this as unknown as Record<string, string>)[k] = v;
         } }),
         head: { appendChild: (m: never) => {
             meta = m;
