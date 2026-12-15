@@ -21,3 +21,6 @@ config.json
 
 # environment related
 .envrc
+
+# multi-platform QA output (scripts/qa)
+qa-report/
