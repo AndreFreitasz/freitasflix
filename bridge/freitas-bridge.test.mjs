@@ -374,11 +374,17 @@ describe('parseService', () => {
         expect(parseService('Modern.Family.S01.1080p.DSNP.WEB-DL.DDP5.1.H.264.DUAL-BiOMA')).toBe('Disney+');
         expect(parseService('Some.Movie.2024.2160p.iT.WEB-DL.DDP5.1.Atmos.DV.H.265-FLUX')).toBe('iTunes');
         expect(parseService('Show.S01.1080p.GLBP.WEB-DL.AAC2.0.H.264-SiGLA')).toBe('Globoplay');
+        expect(parseService('Clayface.2026.2160p.MA.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-XEBEC.mkv')).toBe('Movies Anywhere');
+        expect(parseService('Movie.2025.2160p.VUDU.WEB-DL.DDP5.1.DV.H.265-GRP')).toBe('Vudu');
+        expect(parseService('Movie.2025.2160p.BCORE.WEB-DL.DTS-HD.MA.5.1.H.265-GRP')).toBe('Bravia Core');
     });
 
     it('is empty when no service is named, or for disc sources', () => {
         expect(parseService('The.Hunger.Games.The.Ballad.of.Songbirds.and.Snakes.2023.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX.DUAL-sh4down.mkv')).toBe('');
         expect(parseService('Dune.Part.One.2021.2160p.UHD.BluRay.DoVi.HDR.TrueHD.Atmos.7.1.x265-SPHD')).toBe('');
+        // DTS-HD MA is audio, not Movies Anywhere
+        expect(parseService('Movie.2025.1080p.BluRay.REMUX.DTS-HD.MA.5.1-GRP')).toBe('');
+        expect(parseService('Movie.2025.1080p.WEBRip.DTS-HD.MA.5.1-GRP')).toBe('');
     });
 
     it('does not take a word of the title for a service', () => {

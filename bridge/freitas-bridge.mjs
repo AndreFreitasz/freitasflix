@@ -753,7 +753,9 @@ const SERVICES = {
     DSNP: 'Disney+', MAX: 'Max', HMAX: 'Max', HBO: 'HBO', PMTP: 'Paramount+', PCOK: 'Peacock',
     HULU: 'Hulu', GLBP: 'Globoplay', GPLAY: 'Globoplay', CR: 'Crunchyroll', CRAV: 'Crave',
     STAN: 'Stan', SKST: 'SkyShowtime', STZ: 'Starz', MUBI: 'MUBI', SHO: 'Showtime',
-    DSCP: 'discovery+', HTSR: 'Hotstar', iP: 'BBC iPlayer', ROKU: 'Roku', VIKI: 'Viki', TUBI: 'Tubi'
+    DSCP: 'discovery+', HTSR: 'Hotstar', iP: 'BBC iPlayer', ROKU: 'Roku', VIKI: 'Viki', TUBI: 'Tubi',
+    MA: 'Movies Anywhere', VUDU: 'Vudu', BCORE: 'Bravia Core', PMNT: 'Paramount+', AMC: 'AMC+',
+    CRKL: 'Crackle', KNPY: 'Kanopy'
 };
 
 /** "Apple TV+" for "Silo.S02.2160p.ATVP.WEB-DL…"; empty when the name has none or is not a WEB release. */
@@ -763,6 +765,8 @@ export function parseService(title) {
     if (web < 0) return '';
     for (const d of [ -1, 1, -2, 2, -3, 3 ]) {
         const tok = tokens[web + d];
+        // "DTS-HD.MA" is the audio (Master Audio), not Movies Anywhere
+        if (tok === 'MA' && /^(hd|dts)$/i.test(tokens[web + d - 1] || '')) continue;
         if (tok && Object.prototype.hasOwnProperty.call(SERVICES, tok)) return SERVICES[tok];
     }
     return '';
