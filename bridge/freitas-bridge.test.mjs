@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { assembleWatchlist, cached, config, createWatchlistStore, embeddedTextSubtitle, inPrepWindow, parseHour, pickSonarrRoot, prepareSubtitles, shouldPrune } from './freitas-bridge.mjs';
+import { assembleWatchlist, cached, config, createWatchlistStore, embeddedTextSubtitle, inPrepWindow, isPtbrIndexer, parseHour, parseService, pickSonarrRoot, prepareSubtitles, ptbrOf, shouldPrune } from './freitas-bridge.mjs';
 
 const sub = (index, extra) => ({ Type: 'Subtitle', Index: index, ...extra });
 const withSubs = (id, msId, streams) => ({ Id: id, MediaSources: [{ Id: msId, MediaStreams: streams }] });
@@ -360,5 +360,55 @@ describe('pickSonarrRoot', () => {
         const cfg = { sonarrRoot: '', sonarrAnimeRoot: '' };
         expect(pickSonarrRoot(true, cfg, [ { path: '/tv' } ])).toBe('/tv');
         expect(pickSonarrRoot(false, cfg, [])).toBeUndefined();
+    });
+});
+
+describe('parseService', () => {
+    it('names the streaming service from the release name (real names from the library)', () => {
+        expect(parseService('Silo.S02.2160p.ATVP.WEB-DL.DDP5.1.Atmos.HDR.H.265.DUAL-100REAL')).toBe('Apple TV+');
+        expect(parseService('Gabbys.Dollhouse.S13.1080p.NF.WEB-DL.DDP5.1.H.264.DUAL-BiOMA')).toBe('Netflix');
+        expect(parseService('House.of.the.Dragon.S01.2160p.MAX.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265.DUAL-RiPER')).toBe('Max');
+        expect(parseService('War.Dogs.2016.1080p.HMAX.WEB-DL.DDP5.1.H.265.DUAL-CYPHER.mkv')).toBe('Max');
+        expect(parseService('MobLand.S02E07.Ace.of.Spades.2160p.PMTP.WEB-DL.DDP5.1.DV.HDR.H.265-SiGLA.mkv')).toBe('Paramount+');
+        expect(parseService('Jogos Vorazes A Esperança - O Final.1080p.AMZN.WEB-DL.DD+5.1.H264.DUAL-LMB.mkv')).toBe('Prime Video');
+        expect(parseService('Modern.Family.S01.1080p.DSNP.WEB-DL.DDP5.1.H.264.DUAL-BiOMA')).toBe('Disney+');
+        expect(parseService('Some.Movie.2024.2160p.iT.WEB-DL.DDP5.1.Atmos.DV.H.265-FLUX')).toBe('iTunes');
+        expect(parseService('Show.S01.1080p.GLBP.WEB-DL.AAC2.0.H.264-SiGLA')).toBe('Globoplay');
+    });
+
+    it('is empty when no service is named, or for disc sources', () => {
+        expect(parseService('The.Hunger.Games.The.Ballad.of.Songbirds.and.Snakes.2023.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX.DUAL-sh4down.mkv')).toBe('');
+        expect(parseService('Dune.Part.One.2021.2160p.UHD.BluRay.DoVi.HDR.TrueHD.Atmos.7.1.x265-SPHD')).toBe('');
+    });
+
+    it('does not take a word of the title for a service', () => {
+        expect(parseService('Max.Payne.2008.1080p.BluRay.x264-GROUP')).toBe('');
+        expect(parseService('Mad.Max.Fury.Road.2015.2160p.UHD.BluRay.x265-GROUP')).toBe('');
+        expect(parseService('The.Batman.2022.IMAX.2160p.WEB-DL.DDP5.1.Atmos.DV.H.265-GROUP')).toBe('');
+        expect(parseService('Netflix.Story.2020.1080p.BluRay.x264-NF')).toBe('');
+    });
+});
+
+describe('PT-BR: only the Brazilian tracker counts', () => {
+    it('knows the Samaritano tracker under the names Prowlarr gives it', () => {
+        expect(isPtbrIndexer('SAMARITANO')).toBe(true);
+        expect(isPtbrIndexer('Samaritano (Prowlarr)')).toBe(true);
+        expect(isPtbrIndexer('BitPorto')).toBe(false);
+        expect(isPtbrIndexer('')).toBe(false);
+    });
+
+    it('a DUAL release from another tracker is not PT-BR (Portuguese trackers ship PT-PT DUAL)', () => {
+        expect(ptbrOf('Silo.S02.2160p.ATVP.WEB-DL.DUAL-100REAL', [ 'Portuguese' ], 'BitPorto')).toBe('');
+        expect(ptbrOf('Filme.2024.1080p.WEB-DL.Dublado-XYZ', [], 'TorrentLeech')).toBe('');
+    });
+
+    it('Samaritano releases are PT-BR, with DUAL or Dublado when the name says so', () => {
+        expect(ptbrOf('Gabbys.Dollhouse.S13.1080p.NF.WEB-DL.DUAL-BiOMA', [], 'SAMARITANO')).toBe('dual');
+        expect(ptbrOf('Filme.2024.1080p.WEB-DL.Dublado-XYZ', [], 'Samaritano')).toBe('dublado');
+        expect(ptbrOf('Filme.2024.1080p.WEB-DL.Legendado-XYZ', [], 'Samaritano')).toBe('pt');
+    });
+
+    it('the list of PT-BR trackers can be configured', () => {
+        expect(isPtbrIndexer('BRTracker', [ 'samaritano', 'brtracker' ])).toBe(true);
     });
 });

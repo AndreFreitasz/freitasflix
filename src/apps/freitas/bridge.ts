@@ -186,6 +186,8 @@ export interface Release {
     quality: string
     languages: string[]
     ptbr: '' | 'dual' | 'dublado' | 'pt'
+    /** streaming service named in the release; absent from older bridges */
+    service?: string
     freeleech: number
     doubleUpload: boolean
     rejected: boolean
@@ -462,11 +464,4 @@ export function shortDate(iso?: string): string {
     return `${d} ${MONTHS[m - 1]}${y !== new Date().getFullYear() ? ' ' + y : ''}`;
 }
 
-export function ptbrLabel(r: Release): string {
-    switch (r.ptbr) {
-        case 'dual': return 'DUAL';
-        case 'dublado': return 'Dublado';
-        case 'pt': return 'PT-BR';
-        default: return '';
-    }
-}
+export { ptbrLabel, serviceTag } from './releaseTags';

@@ -23,6 +23,7 @@
  *   RADARR_QUALITY_PROFILE  name; first profile in Radarr when empty
  *   SONARR_ROOT_FOLDER / SONARR_QUALITY_PROFILE            (same, for Sonarr)
  *   SONARR_ANIME_ROOT_FOLDER  root folder for animes; SONARR_ROOT_FOLDER when empty
+ *   PTBR_INDEXERS     trackers whose releases are PT-BR, comma separated (default: samaritano)
  *   ALLOW_DOWNLOAD        admins | all | comma separated user names   (default admins)
  *   TMDB_LANGUAGE         pt-BR
  *   TMDB_REGION           BR
@@ -69,6 +70,8 @@ export const config = {
     qbitTvCategory: env.QBIT_TV_CATEGORY || 'tv-sonarr',
     sonarrRoot: env.SONARR_ROOT_FOLDER || '',
     sonarrAnimeRoot: env.SONARR_ANIME_ROOT_FOLDER || '',
+    // trackers whose releases count as PT-BR (name contains one of these, any case)
+    ptbrIndexers: (env.PTBR_INDEXERS || 'samaritano').split(',').map(x => x.trim().toLowerCase()).filter(Boolean),
     sonarrProfile: env.SONARR_QUALITY_PROFILE || '',
     radarrRoot: env.RADARR_ROOT_FOLDER || '',
     radarrProfile: env.RADARR_QUALITY_PROFILE || '',
@@ -691,8 +694,6 @@ async function stateOf(user, type, tmdbId) {
 
 /* ---------------- releases ---------------- */
 
-const PTBR_RE = /\b(dual|multi|dublado|nacional|pt-?br|ptbr|br-?dub|portuguese|portugu[eê]s)\b/i;
-
 export function parseResolution(title) {
     const t = String(title || '');
     if (/\b(2160p|4k|uhd)\b/i.test(t)) return 2160;
@@ -728,12 +729,42 @@ export function parseFlags(flags) {
     return { freeleech: free, doubleUpload: doubleUp };
 }
 
-export function ptbrOf(title, languages) {
-    const langs = (languages || []).map(l => String(l).toLowerCase());
+/** Is this tracker one of the PT-BR ones (PTBR_INDEXERS, default Samaritano)? */
+export function isPtbrIndexer(indexer, list = config.ptbrIndexers) {
+    const name = String(indexer || '').toLowerCase();
+    return !!name && list.some(x => name.includes(x));
+}
+
+/**
+ * PT-BR only for releases of the PT-BR trackers: "DUAL", "MULTI" or a Portuguese audio
+ * track elsewhere is often Portugal's Portuguese, so the name alone does not tell.
+ */
+export function ptbrOf(title, languages, indexer, list = config.ptbrIndexers) {
+    if (!isPtbrIndexer(indexer, list)) return '';
     const t = String(title || '');
     if (/\b(dual|multi)\b/i.test(t)) return 'dual';
     if (/\b(dublado|nacional|br-?dub)\b/i.test(t)) return 'dublado';
-    if (langs.some(l => l.startsWith('portuguese')) || PTBR_RE.test(t)) return 'pt';
+    return 'pt';
+}
+
+/** Streaming service tags as release groups write them, next to WEB-DL / WEBRip. */
+const SERVICES = {
+    ATVP: 'Apple TV+', APTV: 'Apple TV+', iT: 'iTunes', NF: 'Netflix', AMZN: 'Prime Video',
+    DSNP: 'Disney+', MAX: 'Max', HMAX: 'Max', HBO: 'HBO', PMTP: 'Paramount+', PCOK: 'Peacock',
+    HULU: 'Hulu', GLBP: 'Globoplay', GPLAY: 'Globoplay', CR: 'Crunchyroll', CRAV: 'Crave',
+    STAN: 'Stan', SKST: 'SkyShowtime', STZ: 'Starz', MUBI: 'MUBI', SHO: 'Showtime',
+    DSCP: 'discovery+', HTSR: 'Hotstar', iP: 'BBC iPlayer', ROKU: 'Roku', VIKI: 'Viki', TUBI: 'Tubi'
+};
+
+/** "Apple TV+" for "Silo.S02.2160p.ATVP.WEB-DL…"; empty when the name has none or is not a WEB release. */
+export function parseService(title) {
+    const tokens = String(title || '').split(/[\s._[\]()+-]+/).filter(Boolean);
+    const web = tokens.findIndex(x => /^web(dl|rip)?$/i.test(x));
+    if (web < 0) return '';
+    for (const d of [ -1, 1, -2, 2, -3, 3 ]) {
+        const tok = tokens[web + d];
+        if (tok && Object.prototype.hasOwnProperty.call(SERVICES, tok)) return SERVICES[tok];
+    }
     return '';
 }
 
@@ -812,7 +843,8 @@ function normalizeRadarr(r, movieId) {
         source: parseSource(r.title) || String(r.quality?.quality?.source || ''),
         quality: r.quality?.quality?.name || '',
         languages: langs,
-        ptbr: ptbrOf(r.title, langs),
+        ptbr: ptbrOf(r.title, langs, r.indexer),
+        service: parseService(r.title),
         ...flags,
         rejected: !!r.rejected && !(r.rejections || []).every(x => /not wanted in profile|not monitored|already meets cutoff|existing file/i.test(x)),
         rejections: r.rejections || [],
@@ -840,7 +872,8 @@ function normalizeProwlarr(r, kind = 'movie') {
         source: parseSource(r.title),
         quality: '',
         languages: [],
-        ptbr: ptbrOf(r.title, []),
+        ptbr: ptbrOf(r.title, [], r.indexer),
+        service: parseService(r.title),
         ...flags,
         rejected: false,
         rejections: [],
@@ -1096,7 +1129,8 @@ function normalizeSonarr(r, seriesId) {
         source: parseSource(r.title) || String(r.quality?.quality?.source || ''),
         quality: r.quality?.quality?.name || '',
         languages: langs,
-        ptbr: ptbrOf(r.title, langs),
+        ptbr: ptbrOf(r.title, langs, r.indexer),
+        service: parseService(r.title),
         ...flags,
         seasonNumber: r.mappedSeasonNumber ?? r.seasonNumber ?? parsed?.season,
         episodes,

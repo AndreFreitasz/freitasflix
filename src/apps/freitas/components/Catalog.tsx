@@ -13,6 +13,7 @@ import {
     freeleechLabel,
     ptbrLabel,
     resolutionLabel,
+    serviceTag,
     shortDate,
     useGrab,
     useReleases
@@ -175,6 +176,7 @@ const ReleaseRow: FC<ReleaseRowProps> = ({ release: r, season, selected, busy, o
 
     const fl = freeleechLabel(r);
     const pt = ptbrLabel(r);
+    const svc = serviceTag(r);
     const res = resolutionLabel(r.resolution);
     const eps = episodesLabel(r);
     const have = alreadyHave(r, season);
@@ -187,6 +189,7 @@ const ReleaseRow: FC<ReleaseRowProps> = ({ release: r, season, selected, busy, o
                     {eps && <span className='fp-tag fp-tag--ep'>{eps}</span>}
                     {res && <span className='fp-tag fp-tag--res'>{res}</span>}
                     {r.source && <span className='fp-tag'>{r.source}</span>}
+                    {svc && <span className='fp-tag fp-tag--svc'>{svc}</span>}
                     {pt && <span className='fp-tag fp-tag--pt'>{pt}</span>}
                     {fl && <span className='fp-tag fp-tag--fl'>{fl}</span>}
                     {r.doubleUpload && <span className='fp-tag fp-tag--up'>2× UP</span>}
