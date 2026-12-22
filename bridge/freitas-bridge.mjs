@@ -1215,15 +1215,66 @@ async function tvReleases(tmdbId, season) {
     };
 }
 
-async function grabRelease(key, tmdbId) {
+/**
+ * One download per title at a time: refuses while it is downloading, and from the click
+ * until the queue shows it (a few minutes), so a second click, another device or a
+ * different option cannot put a download on top of the first.
+ */
+export function createGrabGuard(windowMs = 3 * 60000, now = Date.now) {
+    const recent = new Map();
+    return {
+        check(id, downloading) {
+            if (downloading) throw new HttpError(409, 'Esse título já está baixando. Espere terminar para baixar outra opção.');
+            const t = recent.get(id);
+            if (t != null && now() - t < windowMs) throw new HttpError(409, 'Você acabou de pedir esse download. Ele aparece como "Baixando" em instantes.');
+        },
+        begin(id) {
+            recent.set(id, now());
+        },
+        fail(id) {
+            recent.delete(id);
+        }
+    };
+}
+
+const grabGuard = createGrabGuard();
+
+/** Clear text for a failed send; qBittorrent refuses a torrent it already has with a generic error. */
+export function explainGrabError(who, message) {
+    const m = String(message || '');
+    if (/failed to add torrent|^fails\.?$/i.test(m.trim())) {
+        return 'Esse torrent já está no qBittorrent: ele já foi baixado ou está baixando. Veja se o título já está na biblioteca.';
+    }
+    return `O ${who} não conseguiu enviar para o qBittorrent: ${m}`;
+}
+
+async function grabRelease(user, key, tmdbId) {
     const r = releaseStore.get(key);
     if (!r || r.exp < Date.now()) throw new HttpError(410, 'As opções expiraram. Busque de novo.');
+    const id = `${r.kind}:${tmdbId}`;
+    const st = await stateOf(user, r.kind, tmdbId).catch(() => null);
+    grabGuard.check(id, st?.state === 'downloading');
+    grabGuard.begin(id);
+    try {
+        await sendRelease(r, tmdbId);
+    } catch (err) {
+        grabGuard.fail(id);
+        throw err;
+    }
+    cache.delete('queue:movies');
+    cache.delete('queue:tv');
+    releaseStore.delete(key);
+    log('grab', r.origin, r.indexer, r.title);
+    return { ok: true };
+}
+
+async function sendRelease(r, tmdbId) {
     if (r.origin === 'sonarr') {
         try {
             await sonarr('/api/v3/release', { method: 'POST', body: JSON.stringify({ guid: r.guid, indexerId: r.indexerId }) }, 60000);
         } catch (err) {
             if (err.status === 404) throw new HttpError(410, 'As opções expiraram no Sonarr. Busque de novo.');
-            throw new HttpError(502, 'O Sonarr não conseguiu enviar para o qBittorrent: ' + err.message);
+            throw new HttpError(502, explainGrabError('Sonarr', err.message));
         }
     } else if (r.origin === 'radarr') {
         try {
@@ -1233,7 +1284,7 @@ async function grabRelease(key, tmdbId) {
             }, 60000);
         } catch (err) {
             if (err.status === 404) throw new HttpError(410, 'As opções expiraram no Radarr. Busque de novo.');
-            throw new HttpError(502, 'O Radarr não conseguiu enviar para o qBittorrent: ' + err.message);
+            throw new HttpError(502, explainGrabError('Radarr', err.message));
         }
     } else {
         const source = r.downloadUrl || r.magnetUrl;
@@ -1244,13 +1295,8 @@ async function grabRelease(key, tmdbId) {
             category: tv ? config.qbitTvCategory : config.qbitMovieCategory,
             tags: `freitas,fp-${tv ? 'tv' : 'movie'}-${tmdbId}`
         });
-        if (String(res).trim() !== 'Ok.') throw new HttpError(502, 'O qBittorrent recusou o torrent.');
+        if (String(res).trim() !== 'Ok.') throw new HttpError(502, explainGrabError('qBittorrent', String(res)));
     }
-    cache.delete('queue:movies');
-    cache.delete('queue:tv');
-    releaseStore.delete(key);
-    log('grab', r.origin, r.indexer, r.title);
-    return { ok: true };
 }
 
 /* ---------------- title details ---------------- */
@@ -2022,7 +2068,7 @@ async function route(req, url) {
     if (p === '/api/grab' && req.method === 'POST') {
         if (!canDownload(user)) throw new HttpError(403, 'Seu usuário não pode baixar.');
         const body = await readBody(req);
-        return grabRelease(String(body.key || ''), intId(body.tmdbId));
+        return grabRelease(user, String(body.key || ''), intId(body.tmdbId));
     }
 
     throw new HttpError(404, 'não encontrado');

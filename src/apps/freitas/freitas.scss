@@ -2399,6 +2399,28 @@ html.layout-tv {
     }
 }
 
+.fp-progress--wait {
+    overflow: hidden;
+
+    .fp-progress__bar {
+        width: 35%;
+        animation: fp-progress-wait 1.4s ease-in-out infinite;
+    }
+}
+
+@keyframes fp-progress-wait {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(290%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fp-progress--wait .fp-progress__bar {
+        width: 100%;
+        animation: none;
+        opacity: .5;
+    }
+}
+
 .fp-dlstate__eta {
     margin-left: auto;
     padding-left: u(12);
@@ -2582,6 +2604,21 @@ html.layout-tv {
     &.is-selected {
         background: rgba(139, 92, 246, 0.1);
     }
+}
+
+.fp-releases[aria-busy='true'] .fp-rel:not(.is-selected) {
+    opacity: .45;
+}
+
+.fp-releases__sending {
+    position: sticky;
+    top: u(70);
+    z-index: 2;
+    margin-bottom: u(10);
+    padding: u(14) u(16);
+    border-radius: u(10);
+    background: rgba(76, 29, 149, .92);
+    color: #fff;
 }
 
 .fp-rel__main {

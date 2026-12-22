@@ -1,8 +1,11 @@
 import type { Api } from '@jellyfin/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 
 import { useApi } from 'hooks/useApi';
 import { currentSettings as userSettings } from 'scripts/settings/userSettings';
+
+import { clearStarted, isStarting, markStarted } from './downloadStart';
 
 /*
  * Client for freitas-bridge (bridge/freitas-bridge.mjs): the server-side helper that
@@ -260,15 +263,19 @@ export function useCatalogTitle(type?: MediaKind, tmdbId?: number) {
 }
 
 /** Library / download state; polled while a download is running. */
-export function useCatalogState(type?: MediaKind, tmdbId?: number, initial?: StateInfo) {
+/** `fast`: right after "Baixar", poll every 3 s so the progress line shows up as soon as the queue has it. */
+export function useCatalogState(type?: MediaKind, tmdbId?: number, initial?: StateInfo, fast = false) {
     const { api, userId, enabled } = useBridgeCtx();
     return useQuery({
         queryKey: [ 'freitas', 'bridge', userId, 'state', type, tmdbId ],
         queryFn: ({ signal }) => bridgeFetch<StateInfo>(api!, `/api/state/${type}/${tmdbId}`, {}, signal),
         enabled: enabled && !!type && !!tmdbId,
         initialData: initial,
-        refetchInterval: q => (q.state.data?.state === 'downloading' ? 10000 : false),
-        staleTime: 5000
+        refetchInterval: q => {
+            if (fast) return 3000;
+            return q.state.data?.state === 'downloading' ? 10000 : false;
+        },
+        staleTime: 2000
     });
 }
 
@@ -295,11 +302,39 @@ export function useGrab(type: MediaKind, tmdbId?: number) {
             body: JSON.stringify({ key, tmdbId })
         }),
         onSuccess: () => {
+            if (tmdbId) {
+                markStarted(sessionStorage, type, tmdbId);
+                qc.setQueryData([ 'freitas', 'dl-start', type, tmdbId ], true);
+            }
             void qc.invalidateQueries({ queryKey: [ 'freitas', 'bridge', userId, 'state' ] });
             void qc.invalidateQueries({ queryKey: [ 'freitas', 'bridge', userId, 'discover' ] });
             qc.removeQueries({ queryKey: [ 'freitas', 'bridge', userId, 'releases', type, tmdbId ] });
         }
     });
+}
+
+/**
+ * True from the moment a download was sent until the queue shows it (see downloadStart.ts);
+ * cleared as soon as the title shows as downloading.
+ */
+export function useDownloadStarting(type: MediaKind, tmdbId: number | undefined, state?: string) {
+    const qc = useQueryClient();
+    const key = [ 'freitas', 'dl-start', type, tmdbId ];
+    const { data } = useQuery({
+        queryKey: key,
+        queryFn: () => !!tmdbId && isStarting(sessionStorage, type, tmdbId),
+        enabled: !!tmdbId,
+        staleTime: 0,
+        refetchInterval: q => (q.state.data ? 15000 : false)
+    });
+    const starting = !!data;
+    useEffect(() => {
+        if (starting && tmdbId && state === 'downloading') {
+            clearStarted(sessionStorage, type, tmdbId);
+            qc.setQueryData([ 'freitas', 'dl-start', type, tmdbId ], false);
+        }
+    }, [ starting, state, type, tmdbId, qc ]);
+    return starting;
 }
 
 /** "Acompanhar": Sonarr downloads each new episode as it airs. */

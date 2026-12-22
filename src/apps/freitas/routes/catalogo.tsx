@@ -13,15 +13,18 @@ import {
     useBridgeMe,
     useCatalogState,
     useCatalogTitle,
+    useDownloadStarting,
     useFollow
 } from '../bridge';
 import { ReleasesPanel } from '../components/Catalog';
 import { TitleArt } from '../components/Hero';
 import { Icon, PlayGlyph } from '../components/Icons';
 import FreitasPage from '../components/Layout';
+import { Progress, StartingLine } from '../components/DownloadProgress';
 import { RatingsRow } from '../components/Ratings';
 import WatchlistButton from '../components/WatchlistButton';
 import { useIsRestoring } from '../pageMemory';
+import { downloadButton } from '../downloadStart';
 import { formatRuntime, itemHue } from '../utils';
 import { BridgeHelp } from './descobrir';
 import { BackButton, InfoBlock } from './titulo';
@@ -62,22 +65,6 @@ function defaultSeason(seasons: SeasonProgress[]) {
     const aired = seasons.filter(s => s.aired > 0);
     return gap?.number ?? (owned ? aired[aired.length - 1]?.number : aired[0]?.number) ?? seasons[0]?.number;
 }
-
-const Progress: FC<{ progress?: number, timeleft?: string, status?: string, title?: string }> = ({ progress = 0, timeleft, status, title }) => {
-    const importing = status === 'importing' || status === 'importpending' || progress >= 100;
-    return (
-        <div className='fp-dlstate' role='status'>
-            <div className='fp-dlstate__row'>
-                <Icon name='download' size={18} className='' />
-                <span>{importing ? 'Download concluído · chegando na biblioteca…' : `Baixando ${Math.floor(progress)}%`}{title?.endsWith(' downloads') ? ` (${title})` : ''}</span>
-                {!importing && timeleft && <span className='fp-dlstate__eta'>{timeleft.replace(/^00:/, '')} restantes</span>}
-            </div>
-            <div className='fp-progress fp-progress--inline' aria-hidden='true'>
-                <div className='fp-progress__bar' style={{ width: `${Math.max(2, Math.min(100, progress))}%` }} />
-            </div>
-        </div>
-    );
-};
 
 function movieNote(t: CatalogTitle, st: StateInfo) {
     if (st.state !== 'none') return '';
@@ -137,10 +124,11 @@ interface HeroProps {
     canDownload: boolean
     seriesOk: boolean
     panelOpen: boolean
+    starting: boolean
     onDownload: () => void
 }
 
-const CatalogHero: FC<HeroProps> = ({ title: t, st, canDownload, seriesOk, panelOpen, onDownload }) => {
+const CatalogHero: FC<HeroProps> = ({ title: t, st, canDownload, seriesOk, panelOpen, starting, onDownload }) => {
     const item = useMemo(() => asItem(t), [ t ]);
     const firstRef = useRef<HTMLDivElement>(null);
     const h = itemHue(item);
@@ -154,6 +142,9 @@ const CatalogHero: FC<HeroProps> = ({ title: t, st, canDownload, seriesOk, panel
     if (panelOpen) downloadLabel = 'Escolha uma opção abaixo';
     else if (isTv && st.jellyfinId && st.missing) downloadLabel = 'Baixar o que falta';
     else if (isTv && st.jellyfinId) downloadLabel = 'Baixar episódios';
+    // one download per title at a time: locked from the click until it finishes
+    const lock = downloadButton(st, starting);
+    if (lock.locked) downloadLabel = lock.label || downloadLabel;
 
     const restoring = useIsRestoring();
     useEffect(() => {
@@ -200,8 +191,15 @@ const CatalogHero: FC<HeroProps> = ({ title: t, st, canDownload, seriesOk, panel
                             <span>Assistir</span>
                         </a>
                     )}
-                    {canDownload && canGetMore && (
-                        <button type='button' className={st.jellyfinId ? 'fp-btn-play fp-btn-play--alt' : 'fp-btn-play'} onClick={onDownload} aria-expanded={panelOpen}>
+                    {canDownload && (canGetMore || lock.locked) && (
+                        <button
+                            type='button'
+                            className={st.jellyfinId ? 'fp-btn-play fp-btn-play--alt' : 'fp-btn-play'}
+                            onClick={onDownload}
+                            aria-expanded={panelOpen}
+                            disabled={lock.locked}
+                            title={lock.locked ? 'Espere esse download terminar para baixar outra opção' : undefined}
+                        >
                             <Icon name='download' size={22} className='' />
                             <span>{downloadLabel}</span>
                         </button>
@@ -221,6 +219,7 @@ const CatalogHero: FC<HeroProps> = ({ title: t, st, canDownload, seriesOk, panel
                     )}
                 </div>
                 {st.state === 'downloading' && <Progress progress={st.progress} timeleft={st.timeleft} status={st.status} title={st.downloadTitle} />}
+                {st.state !== 'downloading' && starting && <StartingLine />}
             </div>
         </section>
     );
@@ -248,21 +247,26 @@ const Catalogo: FC = () => {
     const type = (params.get('type') === 'tv' ? 'tv' : 'movie') as MediaKind;
     const tmdbId = Number(params.get('tmdb')) || undefined;
     const { data: title, isError, error } = useCatalogTitle(type, tmdbId);
+    const [ fast, setFast ] = useState(false);
     const { data: live } = useCatalogState(type, tmdbId, title ? {
         state: title.state, jellyfinId: title.jellyfinId, progress: title.progress, status: title.status, timeleft: title.timeleft,
         availability: title.availability, availableDate: title.availableDate, aired: title.aired, have: title.have, missing: title.missing,
         ongoing: title.ongoing, seasons: title.seasons, nextEpisode: title.nextEpisode, following: title.following
-    } : undefined);
+    } : undefined, fast);
     const { data: me } = useBridgeMe();
     const [ panel, setPanel ] = useState(false);
     const [ season, setSeason ] = useState<number>();
 
     const st: StateInfo | undefined = live || title;
+    const starting = useDownloadStarting(type, tmdbId, st?.state);
+    useEffect(() => setFast(starting), [ starting ]);
     const seasons = st?.seasons || [];
     const currentSeason = season ?? defaultSeason(seasons);
     const seasonInfo = seasons.find(s => s.number === currentSeason);
 
-    const openPanel = useCallback(() => setPanel(true), []);
+    const openPanel = useCallback(() => {
+        if (!starting && st?.state !== 'downloading') setPanel(true);
+    }, [ starting, st?.state ]);
     const closePanel = useCallback(() => setPanel(false), []);
     const pickSeason = useCallback((n: number) => setSeason(n), []);
 
@@ -285,6 +289,7 @@ const Catalogo: FC = () => {
                         canDownload={!!me?.canDownload}
                         seriesOk={!!me?.services?.series}
                         panelOpen={panel}
+                        starting={starting}
                         onDownload={openPanel}
                     />
                     <main className='fp-title-main'>

@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { assembleWatchlist, cached, config, createWatchlistStore, embeddedTextSubtitle, inPrepWindow, isPtbrIndexer, parseHour, parseService, pickSonarrRoot, prepareSubtitles, ptbrOf, shouldPrune } from './freitas-bridge.mjs';
+import { assembleWatchlist, cached, config, createGrabGuard, createWatchlistStore, explainGrabError, embeddedTextSubtitle, inPrepWindow, isPtbrIndexer, parseHour, parseService, pickSonarrRoot, prepareSubtitles, ptbrOf, shouldPrune } from './freitas-bridge.mjs';
 
 const sub = (index, extra) => ({ Type: 'Subtitle', Index: index, ...extra });
 const withSubs = (id, msId, streams) => ({ Id: id, MediaSources: [{ Id: msId, MediaStreams: streams }] });
@@ -416,5 +416,58 @@ describe('PT-BR: only the Brazilian tracker counts', () => {
 
     it('the list of PT-BR trackers can be configured', () => {
         expect(isPtbrIndexer('BRTracker', [ 'samaritano', 'brtracker' ])).toBe(true);
+    });
+});
+
+describe('createGrabGuard: one download per title at a time', () => {
+    const at = { t: 0 };
+    const guard = () => createGrabGuard(3 * 60000, () => at.t);
+
+    it('lets the first download through', () => {
+        at.t = 0;
+        expect(() => guard().check('movie:1', false)).not.toThrow();
+    });
+
+    it('refuses while the title is already downloading', () => {
+        at.t = 0;
+        expect(() => guard().check('movie:1', true)).toThrow(/já está baixando/);
+    });
+
+    it('refuses a second click while the first is being sent and in the minutes before the queue shows it', () => {
+        at.t = 0;
+        const g = guard();
+        g.begin('movie:1');
+        expect(() => g.check('movie:1', false)).toThrow(/acabou de pedir/);
+        at.t = 2 * 60000;
+        expect(() => g.check('movie:1', false)).toThrow(/acabou de pedir/);
+        at.t = 4 * 60000;
+        expect(() => g.check('movie:1', false)).not.toThrow();
+    });
+
+    it('frees the title right away when the send failed, so it can be tried again', () => {
+        at.t = 0;
+        const g = guard();
+        g.begin('movie:1');
+        g.fail('movie:1');
+        expect(() => g.check('movie:1', false)).not.toThrow();
+    });
+
+    it('does not block other titles', () => {
+        at.t = 0;
+        const g = guard();
+        g.begin('movie:1');
+        expect(() => g.check('movie:2', false)).not.toThrow();
+        expect(() => g.check('tv:1', false)).not.toThrow();
+    });
+});
+
+describe('explainGrabError', () => {
+    it('explains the qBittorrent refusal of a torrent it already has', () => {
+        expect(explainGrabError('Radarr', 'Download client failed to add torrent')).toMatch(/já está no qBittorrent/);
+        expect(explainGrabError('qBittorrent', 'Fails.')).toMatch(/já está no qBittorrent/);
+    });
+
+    it('keeps other errors, saying who failed', () => {
+        expect(explainGrabError('Sonarr', 'timeout')).toBe('O Sonarr não conseguiu enviar para o qBittorrent: timeout');
     });
 });

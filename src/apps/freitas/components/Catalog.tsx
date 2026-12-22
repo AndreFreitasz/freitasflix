@@ -184,7 +184,7 @@ const ReleaseRow: FC<ReleaseRowProps> = ({ release: r, season, selected, busy, o
 
     return (
         <li className={'fp-rel' + (selected ? ' is-selected' : '') + (r.rejected ? ' is-rejected' : '')}>
-            <button ref={mainRef} type='button' className='fp-rel__main' onClick={onClick} title={why} aria-expanded={selected}>
+            <button ref={mainRef} type='button' className='fp-rel__main' onClick={onClick} title={why} aria-expanded={selected} disabled={busy}>
                 <span className='fp-rel__tags'>
                     {eps && <span className='fp-tag fp-tag--ep'>{eps}</span>}
                     {res && <span className='fp-tag fp-tag--res'>{res}</span>}
@@ -213,7 +213,7 @@ const ReleaseRow: FC<ReleaseRowProps> = ({ release: r, season, selected, busy, o
                         <Icon name='download' size={18} className='' />
                         <span>{busy ? 'Enviando…' : 'Baixar'}</span>
                     </button>
-                    <button type='button' className='fp-btn-ghost' onClick={onCancel}>Cancelar</button>
+                    <button type='button' className='fp-btn-ghost' onClick={onCancel} disabled={busy}>Cancelar</button>
                 </div>
             )}
         </li>
@@ -276,20 +276,30 @@ export const ReleasesPanel: FC<ReleasesPanelProps> = ({ type, tmdbId, season, se
     const onRetry = useCallback(() => {
         refetch().catch(() => undefined);
     }, [ refetch ]);
+    // one send at a time: a second click (or remote OK) while it is being sent does nothing
     const onConfirm = useCallback((key: string) => {
+        if (grab.isPending) return;
         grab.mutate(key, { onSuccess: onStarted });
     }, [ grab, onStarted ]);
+    const sending = grab.isPending;
 
     const heading = type === 'tv' && seasonNumber != null ? `Temporada ${seasonNumber} nos seus trackers` : 'Opções nos seus trackers';
 
     return (
-        <section className='fp-releases fp-pad' ref={panelRef} aria-label='Opções de download'>
+        <section className='fp-releases fp-pad' ref={panelRef} aria-label='Opções de download' aria-busy={sending}>
             <div className='fp-releases__head'>
                 <h2 className='fp-releases__title'>{heading}</h2>
-                <button type='button' className='fp-btn-ghost' onClick={onClose} aria-label='Fechar opções'>
+                <button type='button' className='fp-btn-ghost' onClick={onClose} aria-label='Fechar opções' disabled={sending}>
                     <Icon name='close' size={18} className='' /><span>Fechar</span>
                 </button>
             </div>
+
+            {sending && (
+                <div className='fp-releases__loading fp-releases__sending' role='status'>
+                    <span className='fp-spinner' aria-hidden='true' />
+                    <span>Enviando para o qBittorrent…<br /><small>Não feche nem escolha outra opção. Leva só alguns segundos.</small></span>
+                </div>
+            )}
 
             {isLoading && (
                 <div className='fp-releases__loading' role='status'>

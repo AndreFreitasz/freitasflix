@@ -19,9 +19,10 @@ import {
     useToggleFavorite,
     useToggleMyList
 } from '../api';
-import { type SeasonProgress, useBridgeMe, useCatalogState } from '../bridge';
+import { type SeasonProgress, type StateInfo, useBridgeMe, useCatalogState, useDownloadStarting } from '../bridge';
 import { PosterCard, Row, itemUrl } from '../components/Cards';
 import { ReleasesPanel } from '../components/Catalog';
+import { Progress, StartingLine } from '../components/DownloadProgress';
 import { setActiveLibrary } from '../components/Header';
 import { MetaLine, TitleArt } from '../components/Hero';
 import { Icon, PlayGlyph } from '../components/Icons';
@@ -29,6 +30,7 @@ import { RatingsRow, TechChips } from '../components/Ratings';
 import WatchlistButton from '../components/WatchlistButton';
 import { TrackPickers, useTrackSelection } from '../components/Tracks';
 import FreitasPage from '../components/Layout';
+import { downloadButton } from '../downloadStart';
 import { applyScroll } from '../focusScroll';
 import { browserBackHistory, goBackToPreviousPage } from '../backNav';
 import { navLog } from '../navLog';
@@ -135,28 +137,50 @@ function useSeriesDownload(item: BaseItemDto) {
     const tmdbId = Number(item.ProviderIds?.Tmdb) || undefined;
     const { data: me } = useBridgeMe();
     const enabled = item.Type === 'Series' && !!tmdbId && !!me?.canDownload && !!me?.services?.series;
-    const { data: st } = useCatalogState(enabled ? 'tv' : undefined, enabled ? tmdbId : undefined);
+    const [ fast, setFast ] = useState(false);
+    const { data: st } = useCatalogState(enabled ? 'tv' : undefined, enabled ? tmdbId : undefined, undefined, fast);
+    const starting = useDownloadStarting('tv', enabled ? tmdbId : undefined, st?.state);
+    useEffect(() => setFast(starting), [ starting ]);
     return {
         enabled,
         tmdbId,
+        st,
+        starting,
         missing: st?.missing || 0,
         progress: (st?.seasons || []) as SeasonProgress[]
     };
 }
 
 /** "Baixar episódios · faltam N": one click opens the options right on this page. */
-const SeriesDownloadButton: FC<{ missing: number, onClick: () => void, focusOnTv?: boolean }> = ({ missing, onClick, focusOnTv }) => {
+interface SeriesDownloadProps {
+    missing: number
+    st?: StateInfo
+    starting: boolean
+    onClick: () => void
+    focusOnTv?: boolean
+}
+
+const SeriesDownloadButton: FC<SeriesDownloadProps> = ({ missing, st, starting, onClick, focusOnTv }) => {
     const ref = useRef<HTMLButtonElement>(null);
     const restoring = useIsRestoring();
     useEffect(() => {
         // nothing to play: the remote starts here
         if (focusOnTv && layoutManager.tv && !restoring) ref.current?.focus();
     }, [ focusOnTv, restoring ]);
+    // one download per series at a time: locked from the click until it finishes
+    const lock = downloadButton(st || { state: 'none' }, starting);
     return (
-        <button ref={ref} type='button' className='fp-btn-play fp-btn-play--alt fp-btn-dl' onClick={onClick}>
+        <button
+            ref={ref}
+            type='button'
+            className='fp-btn-play fp-btn-play--alt fp-btn-dl'
+            onClick={onClick}
+            disabled={lock.locked}
+            title={lock.locked ? 'Espere esse download terminar para baixar outra opção' : undefined}
+        >
             <Icon name='download' size={22} className='' />
-            <span>Baixar episódios</span>
-            {missing > 0 && <span className='fp-btn-dl__count'>faltam {missing}</span>}
+            <span>{lock.locked ? lock.label : 'Baixar episódios'}</span>
+            {!lock.locked && missing > 0 && <span className='fp-btn-dl__count'>faltam {missing}</span>}
         </button>
     );
 };
@@ -417,7 +441,7 @@ interface TitleHeroProps {
     playLabel: string
     techItem?: BaseItemDto | null
     /** series: missing episodes and the action that opens the download options */
-    download?: { missing: number, onClick: () => void }
+    download?: { missing: number, st?: StateInfo, starting: boolean, onClick: () => void }
     /** a series folder with no episode files yet: nothing to play */
     noEpisodes?: boolean
 }
@@ -470,8 +494,20 @@ const TitleHero: FC<TitleHeroProps> = ({ item, playTarget, playLabel, techItem, 
                         </>
                     )}
                     <TrailerButton item={item} />
-                    {download && <SeriesDownloadButton missing={download.missing} onClick={download.onClick} focusOnTv={noEpisodes} />}
+                    {download && (
+                        <SeriesDownloadButton
+                            missing={download.missing}
+                            st={download.st}
+                            starting={download.starting}
+                            onClick={download.onClick}
+                            focusOnTv={noEpisodes}
+                        />
+                    )}
                 </div>
+                {download?.st?.state === 'downloading' && (
+                    <Progress progress={download.st.progress} timeleft={download.st.timeleft} status={download.st.status} title={download.st.downloadTitle} />
+                )}
+                {download && download.st?.state !== 'downloading' && download.starting && <StartingLine />}
                 {!noEpisodes && <TrackPickers sel={trackSel} />}
             </div>
         </section>
@@ -505,6 +541,7 @@ const TitleView: FC<{ item: BaseItemDto }> = ({ item }) => {
     const { data: seasons } = useSeasons(seriesId);
     const dl = useSeriesDownload(item);
     const [ dlOpen, setDlOpen ] = usePageState('download', false);
+    const dlLocked = dl.starting || dl.st?.state === 'downloading';
     const openDownload = useCallback(() => {
         // straight to the season that has episodes missing, with the options below the seasons
         const gap = dl.progress.find(p => p.missingEpisodes.length > 0);
@@ -527,12 +564,12 @@ const TitleView: FC<{ item: BaseItemDto }> = ({ item }) => {
         if (layoutManager.tv) document.querySelector<HTMLElement>('.fp-btn-dl')?.focus();
     }, [ setDlOpen ]);
     const heroDownload = useMemo(
-        () => (dl.enabled ? { missing: dl.missing, onClick: openDownload } : undefined),
-        [ dl.enabled, dl.missing, openDownload ]
+        () => (dl.enabled ? { missing: dl.missing, st: dl.st, starting: dl.starting, onClick: openDownload } : undefined),
+        [ dl.enabled, dl.missing, dl.st, dl.starting, openDownload ]
     );
     const episodesDownload = useMemo(
-        () => (dl.enabled && dl.tmdbId ? { tmdbId: dl.tmdbId, progress: dl.progress, open: dlOpen, onClose: closeDownload } : undefined),
-        [ dl.enabled, dl.tmdbId, dl.progress, dlOpen, closeDownload ]
+        () => (dl.enabled && dl.tmdbId ? { tmdbId: dl.tmdbId, progress: dl.progress, open: dlOpen && !dlLocked, onClose: closeDownload } : undefined),
+        [ dl.enabled, dl.tmdbId, dl.progress, dlOpen, dlLocked, closeDownload ]
     );
 
     const playTarget = (isSeries ? (nextUp || firstEp) : item) || item;
