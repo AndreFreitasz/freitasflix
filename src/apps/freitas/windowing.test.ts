@@ -14,6 +14,14 @@ describe('windowRange', () => {
         expect(windowRange(9, 10, 3)).toEqual({ start: 6, end: 9 });
     });
 
+    it('clamps a focus past the end when the list shrank', () => {
+        expect(windowRange(15, 10, 2)).toEqual({ start: 7, end: 9 });
+    });
+
+    it('clamps a focus before the start to the first index', () => {
+        expect(windowRange(-1, 10, 2)).toEqual({ start: 0, end: 2 });
+    });
+
     it('returns an empty range when count is zero', () => {
         expect(windowRange(0, 0, 2)).toEqual({ start: 0, end: -1 });
     });

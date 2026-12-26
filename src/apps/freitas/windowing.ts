@@ -14,8 +14,11 @@ export interface IndexRange {
  */
 export function windowRange(focus: number, count: number, radius: number): IndexRange {
     if (count <= 0) return { start: 0, end: -1 };
-    let start = focus - radius;
-    let end = focus + radius;
+    let centre = focus;
+    if (centre < 0) centre = 0;
+    if (centre > count - 1) centre = count - 1;
+    let start = centre - radius;
+    let end = centre + radius;
     if (start < 0) start = 0;
     if (end > count - 1) end = count - 1;
     return { start: start, end: end };
