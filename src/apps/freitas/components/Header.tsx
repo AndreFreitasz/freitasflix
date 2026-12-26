@@ -12,6 +12,7 @@ import logo from 'assets/freitas/logo.png';
 
 import { useLibraries } from '../api';
 import { useBridgeMe } from '../bridge';
+import { navLibraries } from '../streamings';
 import { Icon } from './Icons';
 
 /* A tiny store so pages (e.g. the title page) can tell the header which library is active. */
@@ -92,7 +93,7 @@ const Header: FC<HeaderProps> = ({ overlay = false, inline = false }) => {
                         <Icon name='compass' /><span className='fp-nav__label'>Descobrir</span>
                     </a>
                 )}
-                {(libraries || []).map(view => (
+                {navLibraries(libraries || [], hasBridge).map(view => (
                     <a
                         key={view.Id}
                         className='fp-nav__item'
@@ -102,6 +103,11 @@ const Header: FC<HeaderProps> = ({ overlay = false, inline = false }) => {
                         <Icon name={libraryIcon(view)} /><span className='fp-nav__label'>{view.Name}</span>
                     </a>
                 ))}
+                {hasBridge && (
+                    <a className='fp-nav__item' href='#/streamings' aria-current={location.pathname === '/streamings' ? 'page' : undefined}>
+                        <Icon name='sparkles' /><span className='fp-nav__label'>Streamings</span>
+                    </a>
+                )}
             </nav>
 
             <div className='fp-actions'>

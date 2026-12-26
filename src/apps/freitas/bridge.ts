@@ -1,11 +1,12 @@
 import type { Api } from '@jellyfin/sdk';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
 import { useApi } from 'hooks/useApi';
 import { currentSettings as userSettings } from 'scripts/settings/userSettings';
 
 import { clearStarted, isStarting, markStarted } from './downloadStart';
+import type { StreamingsSort } from './streamings';
 
 /*
  * Client for freitas-bridge (bridge/freitas-bridge.mjs): the server-side helper that
@@ -222,6 +223,20 @@ export interface StreamingProvider {
     recent: CatalogItem[]
 }
 
+/* Streamings tab */
+
+export interface StreamingService {
+    key: string
+    name: string
+    logo: string
+}
+
+export interface StreamingSection {
+    id: string
+    title: string
+    items: CatalogItem[]
+}
+
 /* ---------- hooks ---------- */
 
 function useBridgeCtx() {
@@ -359,6 +374,46 @@ export function useStreaming(kind: StreamingKind | undefined) {
         queryKey: [ 'freitas', 'bridge', userId, 'streaming', kind ],
         queryFn: ({ signal }) => bridgeFetch<{ kind: StreamingKind, providers: StreamingProvider[] }>(api!, `/api/streaming/${kind}`, {}, signal),
         enabled: enabled && !!kind,
+        retry: 1,
+        staleTime: 30 * 60 * 1000
+    });
+}
+
+/** The services of the Streamings tab, with their logos. */
+export function useStreamingServices() {
+    const { api, userId, enabled } = useBridgeCtx();
+    return useQuery({
+        queryKey: [ 'freitas', 'bridge', userId, 'streamings', 'services' ],
+        queryFn: ({ signal }) => bridgeFetch<{ services: StreamingService[] }>(api!, '/api/streamings', {}, signal),
+        enabled,
+        retry: 1,
+        staleTime: 30 * 60 * 1000
+    });
+}
+
+/** Rows of one service: the bridge's daily snapshot. */
+export function useStreamingHome(service: string, kind: MediaKind) {
+    const { api, userId, enabled } = useBridgeCtx();
+    return useQuery({
+        queryKey: [ 'freitas', 'bridge', userId, 'streamings', service, kind ],
+        queryFn: ({ signal }) => bridgeFetch<{ service: StreamingService, kind: MediaKind, updatedAt: string | null, sections: StreamingSection[] }>(
+            api!, `/api/streamings/${service}/${kind}`, {}, signal),
+        enabled,
+        retry: 1,
+        staleTime: 30 * 60 * 1000
+    });
+}
+
+/** "Ver tudo" of one section, loaded page by page; idle without a section. */
+export function useStreamingGrid(service: string, kind: MediaKind, section: string | undefined, sort: StreamingsSort) {
+    const { api, userId, enabled } = useBridgeCtx();
+    return useInfiniteQuery({
+        queryKey: [ 'freitas', 'bridge', userId, 'streamings', service, kind, section, sort ],
+        queryFn: ({ pageParam, signal }) => bridgeFetch<{ items: CatalogItem[], page: number, totalPages: number }>(
+            api!, `/api/streamings/${service}/${kind}/${section}?page=${pageParam}${sort ? `&sort=${sort}` : ''}`, {}, signal),
+        initialPageParam: 1,
+        getNextPageParam: last => (last.page < last.totalPages ? last.page + 1 : undefined),
+        enabled: enabled && !!section,
         retry: 1,
         staleTime: 30 * 60 * 1000
     });
