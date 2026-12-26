@@ -71,7 +71,7 @@ export const config = {
     sonarrRoot: env.SONARR_ROOT_FOLDER || '',
     sonarrAnimeRoot: env.SONARR_ANIME_ROOT_FOLDER || '',
     // trackers whose releases count as PT-BR (name contains one of these, any case)
-    ptbrIndexers: (env.PTBR_INDEXERS || 'samaritano').split(',').map(x => x.trim().toLowerCase()).filter(Boolean),
+    ptbrIndexers: (env.PTBR_INDEXERS || 'samaritano,capybara').split(',').map(x => x.trim().toLowerCase()).filter(Boolean),
     sonarrProfile: env.SONARR_QUALITY_PROFILE || '',
     radarrRoot: env.RADARR_ROOT_FOLDER || '',
     radarrProfile: env.RADARR_QUALITY_PROFILE || '',

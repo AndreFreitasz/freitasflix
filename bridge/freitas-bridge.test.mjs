@@ -471,3 +471,15 @@ describe('explainGrabError', () => {
         expect(explainGrabError('Sonarr', 'timeout')).toBe('O Sonarr não conseguiu enviar para o qBittorrent: timeout');
     });
 });
+
+describe('PT-BR trackers by default', () => {
+    it('counts Samaritano and CapybaraBR (Brazilian trackers) as PT-BR', () => {
+        expect(isPtbrIndexer('SAMARITANO (API)')).toBe(true);
+        expect(isPtbrIndexer('CapybaraBR (API)')).toBe(true);
+        expect(ptbrOf('Gabbys Dollhouse S06 1080p NF WEB-DL DDP5.1 x264 DUAL-BiOMA', [], 'CapybaraBR (API)')).toBe('dual');
+    });
+
+    it('still leaves the other trackers out', () => {
+        expect(isPtbrIndexer('TorrentLeech')).toBe(false);
+    });
+});
