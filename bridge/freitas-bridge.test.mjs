@@ -2,8 +2,8 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { assembleWatchlist, cached, config, createGrabGuard, createWatchlistStore, explainGrabError, embeddedTextSubtitle, inPrepWindow, isPtbrIndexer, parseHour, parseService, pickSonarrRoot, prepareSubtitles, ptbrOf, sectionParams, shouldPrune, STREAMINGS_SERVICES, streamingSections } from './freitas-bridge.mjs';
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
+import { assembleWatchlist, cached, config, createGrabGuard, createServer, createStreamingsStore, createWatchlistStore, fetchStreamingsPage, streamingsHomeResponse, streamingsRefreshDue, explainGrabError, embeddedTextSubtitle, inPrepWindow, isPtbrIndexer, parseHour, parseService, pickSonarrRoot, prepareSubtitles, ptbrOf, sectionParams, shouldPrune, STREAMINGS_SERVICES, streamingSections } from './freitas-bridge.mjs';
 
 const sub = (index, extra) => ({ Type: 'Subtitle', Index: index, ...extra });
 const withSubs = (id, msId, streams) => ({ Id: id, MediaSources: [{ Id: msId, MediaStreams: streams }] });
@@ -555,6 +555,221 @@ describe('streamings sections', () => {
     it('rejects unknown sections with a 404', () => {
         for (const [ service, section ] of [ [ 'netflix', 'nope' ], [ 'crunchyroll', 'g35' ], [ 'netflix', 'g28' ] ]) {
             expect(() => sectionParams(service, 'tv', section, '', 8, now)).toThrow(expect.objectContaining({ status: 404 }));
+        }
+    });
+});
+
+describe('createStreamingsStore', () => {
+    const NOW = Date.parse('2026-12-26T12:00:00Z');
+    let dir;
+    let file;
+    beforeEach(async () => {
+        dir = await fs.mkdtemp(path.join(os.tmpdir(), 'streamings-'));
+        file = path.join(dir, 'streamings.json');
+    });
+    afterEach(async () => {
+        await fs.rm(dir, { recursive: true, force: true });
+    });
+
+    const two = async () => ({ items: [ { tmdbId: 1, title: 'A' }, { tmdbId: 2, title: 'B' } ], totalPages: 3 });
+    const make = (fetchPage, now = () => NOW) => createStreamingsStore({ file, fetchPage, now });
+
+    it('builds page 1 of every section and writes the file', async () => {
+        const store = make(vi.fn(two));
+        expect(store.updatedAt).toBe(null);
+        await store.refresh();
+        const home = store.home('max', 'tv');
+        expect(home.sections[0]).toMatchObject({ id: 'trending', title: 'Em alta hoje' });
+        expect(home.sections[0].items).toHaveLength(2);
+        expect(home.updatedAt).toBe('2026-12-26T12:00:00.000Z');
+        expect(store.updatedAt).toBe('2026-12-26T12:00:00.000Z');
+        await expect(fs.stat(file)).resolves.toBeTruthy();
+        expect(streamingSections('max', 'tv')[0]).not.toHaveProperty('items');
+    });
+
+    it('serves the file right after a restart, without fetching', async () => {
+        const first = make(two);
+        await first.refresh();
+        const fetchPage = vi.fn(two);
+        const second = make(fetchPage);
+        second.load();
+        expect(second.home('max', 'tv')).toEqual(first.home('max', 'tv'));
+        expect(second.updatedAt).toBe(first.updatedAt);
+        expect(fetchPage).not.toHaveBeenCalled();
+    });
+
+    it('starts empty on a damaged file', async () => {
+        await fs.writeFile(file, '{ nope');
+        const store = make(two);
+        store.load();
+        expect(store.home('max', 'tv')).toEqual({ updatedAt: null, sections: [] });
+    });
+
+    it('keeps the previous entry of a section whose fetch fails', async () => {
+        let round = 1;
+        const store = make(async (service, kind, section) => {
+            if (round === 2 && service === 'max' && kind === 'tv' && section === 'new') throw new Error('boom');
+            return { items: [ { tmdbId: round, title: 'x' } ], totalPages: 1 };
+        });
+        await store.refresh();
+        round = 2;
+        await store.refresh();
+        const byId = Object.fromEntries(store.home('max', 'tv').sections.map(s => [ s.id, s.items[0].tmdbId ]));
+        expect(byId.new).toBe(1);
+        expect(byId.trending).toBe(2);
+    });
+
+    it('drops sections without titles', async () => {
+        const store = make(async (service, kind, section) => section === 'new' ? { items: [], totalPages: 0 } : two());
+        await store.refresh();
+        expect(store.home('max', 'tv').sections.map(s => s.id)).not.toContain('new');
+    });
+
+    it('reads page 1 from the snapshot and fetches sorted or later pages', async () => {
+        const fetchPage = vi.fn(two);
+        const store = make(fetchPage);
+        await store.refresh();
+        fetchPage.mockClear();
+        expect(await store.page('max', 'tv', 'trending', '', 1)).toMatchObject({ page: 1, totalPages: 3 });
+        expect(fetchPage).not.toHaveBeenCalled();
+        await store.page('max', 'tv', 'trending', 'rating', 1);
+        expect(fetchPage).toHaveBeenLastCalledWith('max', 'tv', 'trending', 'rating', 1);
+        expect(await store.page('max', 'tv', 'trending', '', 2)).toMatchObject({ page: 2, totalPages: 3 });
+        expect(fetchPage).toHaveBeenLastCalledWith('max', 'tv', 'trending', '', 2);
+    });
+
+    it('gives 502 when nothing is stored and TMDB does not answer', async () => {
+        const store = make(async () => {
+            throw new Error('offline');
+        });
+        store.load();
+        await store.refresh();
+        expect(store.home('max', 'tv')).toEqual({ updatedAt: null, sections: [] });
+        expect(store.updatedAt).toBe(null);
+        expect(() => streamingsHomeResponse(store, 'max', 'tv')).toThrow(expect.objectContaining({ status: 502, message: 'Não deu para buscar no TMDB agora.' }));
+        await expect(store.page('max', 'tv', 'trending', '', 1)).rejects.toMatchObject({ status: 502 });
+    });
+
+    it('answers an empty list, not an error, for a service that really has nothing', async () => {
+        const store = make(async () => ({ items: [], totalPages: 0 }));
+        await store.refresh();
+        expect(streamingsHomeResponse(store, 'crunchyroll', 'movie')).toMatchObject({ sections: [] });
+    });
+
+    it('fills one service on demand, sharing the work between callers', async () => {
+        const fetchPage = vi.fn(two);
+        const store = make(fetchPage);
+        await Promise.all([ store.fill('crunchyroll', 'tv'), store.fill('crunchyroll', 'tv') ]);
+        expect(fetchPage).toHaveBeenCalledTimes(3);
+        expect(store.home('crunchyroll', 'tv').sections).toHaveLength(3);
+    });
+});
+
+describe('streamingsRefreshDue', () => {
+    const at = h => new Date(2026, 11, 26, h, 5);
+
+    it('is due once a day, from 04:00 local', () => {
+        expect(streamingsRefreshDue(at(3), '')).toBe(false);
+        expect(streamingsRefreshDue(at(4), '')).toBe(true);
+        expect(streamingsRefreshDue(at(9), at(4).toDateString())).toBe(false);
+        expect(streamingsRefreshDue(at(4), new Date(2026, 11, 25).toDateString())).toBe(true);
+    });
+});
+
+const realFetch = globalThis.fetch;
+const jsonResponse = body => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+const raw = (id, extra) => ({ id, name: 'n' + id, title: 't' + id, poster_path: '/p.jpg', genre_ids: [], original_language: 'en', ...extra });
+const anime = id => raw(id, { genre_ids: [ 16 ], original_language: 'ja' });
+
+describe('fetchStreamingsPage', () => {
+    let previous;
+    beforeEach(() => {
+        previous = config.tmdbKey;
+        config.tmdbKey = 'test-key';
+    });
+    afterEach(() => {
+        config.tmdbKey = previous;
+        vi.unstubAllGlobals();
+    });
+
+    it('maps the titles, skipping repeats, animes and titles without a poster', async () => {
+        vi.stubGlobal('fetch', vi.fn(async url => String(url).includes('/watch/providers/') ?
+            jsonResponse({ results: [] }) :
+            jsonResponse({ total_pages: 400, results: [ raw(1), raw(1), raw(2, { poster_path: null }), anime(3), raw(4) ] })));
+        const tv = await fetchStreamingsPage('netflix', 'tv', 'popular', '', 3);
+        expect(tv.items.map(i => i.tmdbId)).toEqual([ 1, 4 ]);
+        expect(tv.items[0]).toMatchObject({ type: 'tv', title: 't1' });
+        expect(tv.totalPages).toBe(25);
+        const cr = await fetchStreamingsPage('crunchyroll', 'tv', 'popular', '', 3);
+        expect(cr.items.map(i => i.tmdbId)).toEqual([ 1, 3, 4 ]);
+    });
+});
+
+describe('streamings routes', () => {
+    let server;
+    let base;
+    let dir;
+    let previous;
+    let tmdbUp;
+
+    beforeEach(async () => {
+        dir = await fs.mkdtemp(path.join(os.tmpdir(), 'streamings-http-'));
+        previous = { ...config };
+        Object.assign(config, { tmdbKey: 'test-key', jellyfin: 'http://jf.test', streamingsFile: path.join(dir, 's.json') });
+        tmdbUp = true;
+        vi.stubGlobal('fetch', vi.fn(async url => {
+            const u = String(url);
+            if (u.startsWith('http://jf.test/Users/Me')) return jsonResponse({ Id: 'u1', Name: 'ana', Policy: {} });
+            if (u.startsWith('http://jf.test')) return jsonResponse({ Items: [] });
+            if (!tmdbUp) throw new Error('offline');
+            if (u.includes('/watch/providers/')) return jsonResponse({ results: [ { provider_name: 'HBO Max', provider_id: 1899, logo_path: '/l.jpg' } ] });
+            return jsonResponse({ total_pages: 2, results: [ raw(7) ] });
+        }));
+        server = createServer();
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+        base = `http://127.0.0.1:${server.address().port}`;
+    });
+    afterEach(async () => {
+        await new Promise(resolve => server.close(resolve));
+        vi.unstubAllGlobals();
+        Object.assign(config, previous);
+        await fs.rm(dir, { recursive: true, force: true });
+    });
+
+    const get = async (p, token = 'tok') => {
+        const res = await realFetch(base + p, { headers: token ? { 'X-Emby-Token': token } : {} });
+        return { status: res.status, body: await res.json() };
+    };
+
+    // one test: the bridge keeps one store and one TMDB cache for the whole process
+    it('serves services, rows and grid pages to logged-in users', async () => {
+        expect((await get('/api/streamings', '')).status).toBe(401);
+
+        tmdbUp = false;
+        const down = await get('/api/streamings/apple/movie');
+        expect(down).toEqual({ status: 502, body: { error: 'Não deu para buscar no TMDB agora.' } });
+        tmdbUp = true;
+
+        const list = await get('/api/streamings');
+        expect(list.body.services.map(s => s.key)).toEqual(STREAMINGS_SERVICES);
+        expect(list.body.services[3]).toMatchObject({ key: 'max', name: 'HBO Max' });
+        expect(list.body.services[3].logo).toContain('/l.jpg');
+
+        const home = await get('/api/streamings/max/tv');
+        expect(home.status).toBe(200);
+        expect(home.body).toMatchObject({ service: { key: 'max', name: 'HBO Max' }, kind: 'tv' });
+        expect(home.body.updatedAt).toEqual(expect.any(String));
+        expect(home.body.sections[0].items[0]).toMatchObject({ tmdbId: 7, state: expect.any(String) });
+        // the library state is per request, never kept in the snapshot
+        expect(await fs.readFile(config.streamingsFile, 'utf8')).not.toContain('"state"');
+
+        const grid = await get('/api/streamings/max/tv/popular?page=99&sort=rating');
+        expect(grid.body).toMatchObject({ page: 25, totalPages: 2 });
+        expect(grid.body.items[0]).toMatchObject({ tmdbId: 7, state: expect.any(String) });
+        expect((await get('/api/streamings/max/tv/popular?page=abc&sort=bogus')).body.page).toBe(1);
+
+        for (const p of [ '/api/streamings/hulu/tv', '/api/streamings/max/anime', '/api/streamings/max/tv/nope', '/api/streamings/hulu/tv/popular' ]) {
+            expect((await get(p)).status).toBe(404);
         }
     });
 });

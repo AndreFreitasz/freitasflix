@@ -31,11 +31,13 @@
  *   SUBTITLE_PREP_HOUR    4   (hour the night job starts; local server time, set TZ)
  *   SUBTITLE_PREP_END_HOUR  8 (no new item is started from this hour on; local server time)
  *   WATCHLIST_FILE        watchlist.json beside this script (per-user Watchlist)
+ *   STREAMINGS_FILE       streamings.json beside this script (daily copy of the Streamings tab)
  */
 
 import http from 'node:http';
 import https from 'node:https';
 import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { URL, fileURLToPath } from 'node:url';
 
 const env = process.env;
@@ -76,7 +78,8 @@ export const config = {
     radarrRoot: env.RADARR_ROOT_FOLDER || '',
     radarrProfile: env.RADARR_QUALITY_PROFILE || '',
     allowDownload: (env.ALLOW_DOWNLOAD || 'admins').trim(),
-    watchlistFile: env.WATCHLIST_FILE || fileURLToPath(new URL('./watchlist.json', import.meta.url))
+    watchlistFile: env.WATCHLIST_FILE || fileURLToPath(new URL('./watchlist.json', import.meta.url)),
+    streamingsFile: env.STREAMINGS_FILE || fileURLToPath(new URL('./streamings.json', import.meta.url))
 };
 
 const IMG = env.TMDB_IMAGE_BASE || 'https://image.tmdb.org/t/p/';
@@ -438,6 +441,212 @@ export function sectionParams(service, kind, section, sort, providerId, now) {
     else if (order === 'trending') params.sort_by = 'popularity.desc';
     else Object.assign(params, { sort_by: 'popularity.desc', 'vote_count.gte': kind === 'movie' ? 50 : 20 });
     return params;
+}
+
+
+/*
+ * The tab is served from a snapshot: page 1 of every section of every service, rebuilt once a
+ * day, kept in memory and copied to a file so it can be served right after a restart.
+ */
+
+const STREAMINGS_LABELS = { max: 'HBO Max' }; // the older rows keep calling it "Max"
+const STREAMINGS_KINDS = [ 'movie', 'tv' ];
+const STREAMINGS_SORTS = [ 'trending', 'new', 'rating' ];
+const STREAMINGS_MAX_PAGE = 25;
+const STREAMINGS_REFRESH_HOUR = 4;
+const STREAMINGS_UNAVAILABLE = 'Não deu para buscar no TMDB agora.';
+
+/**
+ * One page of a section, straight from TMDB. Page 1 feeds the daily snapshot, so it must not
+ * come from a day-old cache entry; the following pages can be kept for a day.
+ */
+export async function fetchStreamingsPage(service, kind, section, sort, page) {
+    const provider = (await providerIds(kind)).get(service);
+    const params = { ...sectionParams(service, kind, section, sort, provider.id, Date.now()), page };
+    const ttl = page === 1 ? 10 * 60000 : DAY;
+    const body = await tmdbLimit(() => tmdb(`/discover/${kind}`, params, ttl));
+    const seen = new Set();
+    const items = [];
+    for (const r of body?.results || []) {
+        if (!r.poster_path || seen.has(r.id)) continue;
+        if (kind === 'tv' && service !== 'crunchyroll' && isAnime(r)) continue;
+        seen.add(r.id);
+        items.push(mapTmdbItem(r, kind));
+    }
+    return { items, totalPages: Math.min(body?.total_pages || 0, STREAMINGS_MAX_PAGE) };
+}
+
+export function createStreamingsStore({ file, fetchPage, now }) {
+    // homes: "service/kind" -> { updatedAt, sections: { id: { items, totalPages } } }
+    let data = { updatedAt: null, homes: {} };
+    let refreshing = null;
+    const filling = new Map();
+    let chain = Promise.resolve();
+
+    const entryOf = (service, kind, section) => data.homes[`${service}/${kind}`]?.sections[section];
+
+    const save = () => {
+        chain = chain.then(async () => {
+            const tmp = file + '.tmp';
+            await fs.writeFile(tmp, JSON.stringify(data));
+            await fs.rename(tmp, file);
+        }).catch(err => log(`streamings: não consegui salvar ${file}:`, err.message));
+        return chain;
+    };
+
+    /** Fetches every section of one service × kind; a failed one keeps what it had. */
+    const build = async (service, kind) => {
+        const key = `${service}/${kind}`;
+        const results = await Promise.all(streamingSections(service, kind).map(async ({ id }) => {
+            try {
+                const { items, totalPages } = await fetchPage(service, kind, id, '', 1);
+                const home = (data.homes[key] ||= { updatedAt: null, sections: {} });
+                home.sections[id] = { items, totalPages };
+                return { ok: true };
+            } catch (err) {
+                return { ok: false, error: err.message };
+            }
+        }));
+        const ok = results.filter(r => r.ok).length;
+        if (ok) data.homes[key].updatedAt = new Date(now()).toISOString();
+        const failed = results.filter(r => !r.ok);
+        if (failed.length) log(`streamings: ${key} falhou em ${failed.length} seções:`, failed[0].error);
+        return ok;
+    };
+
+    return {
+        get updatedAt() {
+            return data.updatedAt;
+        },
+        load() {
+            try {
+                const parsed = JSON.parse(readFileSync(file, 'utf8'));
+                if (!parsed?.homes || typeof parsed.homes !== 'object') throw new Error('formato inesperado');
+                data = { updatedAt: parsed.updatedAt || null, homes: parsed.homes };
+            } catch (err) {
+                if (err.code !== 'ENOENT') log(`streamings: ignorando ${file}:`, err.message);
+            }
+        },
+        refresh() {
+            refreshing ||= (async () => {
+                let ok = 0;
+                // one home at a time, so the users' own requests are not stuck behind all of them
+                for (const service of STREAMINGS_SERVICES) {
+                    for (const kind of STREAMINGS_KINDS) ok += await build(service, kind);
+                }
+                if (!ok) return;
+                data.updatedAt = new Date(now()).toISOString();
+                await save();
+            })().finally(() => {
+                refreshing = null;
+            });
+            return refreshing;
+        },
+        /** Builds one service × kind on demand, for requests that arrive before the snapshot has it. */
+        fill(service, kind) {
+            const key = `${service}/${kind}`;
+            if (!filling.has(key)) {
+                filling.set(key, build(service, kind)
+                    .then(ok => ok ? save() : undefined)
+                    .finally(() => filling.delete(key)));
+            }
+            return filling.get(key);
+        },
+        home(service, kind) {
+            const sections = streamingSections(service, kind)
+                .map(s => ({ ...s, items: entryOf(service, kind, s.id)?.items || [] }))
+                .filter(s => s.items.length);
+            return { updatedAt: data.homes[`${service}/${kind}`]?.updatedAt || null, sections };
+        },
+        async page(service, kind, section, sort, page) {
+            const stored = !sort && page === 1 && entryOf(service, kind, section);
+            if (stored) return { items: stored.items, page, totalPages: stored.totalPages };
+            try {
+                const { items, totalPages } = await fetchPage(service, kind, section, sort, page);
+                return { items, page, totalPages };
+            } catch (err) {
+                log(`streamings: ${service}/${kind}/${section} página ${page}:`, err.message);
+                throw new HttpError(502, STREAMINGS_UNAVAILABLE);
+            }
+        }
+    };
+}
+
+/** The rows of a home; 502 when there was never anything to show, as opposed to an empty service. */
+export function streamingsHomeResponse(store, service, kind) {
+    const home = store.home(service, kind);
+    if (!home.sections.length && !home.updatedAt) throw new HttpError(502, STREAMINGS_UNAVAILABLE);
+    return home;
+}
+
+/** Whether the daily refresh should run now (once a day, from 04:00 local). */
+export function streamingsRefreshDue(date, lastRunDay, hour = STREAMINGS_REFRESH_HOUR) {
+    return date.getHours() >= hour && lastRunDay !== date.toDateString();
+}
+
+let streamingsStore;
+function getStreamingsStore() {
+    if (!streamingsStore) {
+        streamingsStore = createStreamingsStore({ file: config.streamingsFile, fetchPage: fetchStreamingsPage, now: Date.now });
+        streamingsStore.load();
+    }
+    return streamingsStore;
+}
+
+export function startStreamings() {
+    if (!config.tmdbKey) return;
+    const store = getStreamingsStore();
+    let lastRunDay = '';
+    const run = async () => {
+        const day = new Date().toDateString();
+        // a start before 04:00 does not count as today's run
+        if (new Date().getHours() >= STREAMINGS_REFRESH_HOUR) lastRunDay = day;
+        const before = store.updatedAt;
+        try {
+            await store.refresh();
+        } catch (err) {
+            log('streamings: atualização falhou:', err.message);
+        }
+        // nothing came from TMDB: try again on the next tick
+        if (store.updatedAt === before) lastRunDay = '';
+        else log('streamings: catálogo atualizado');
+    };
+    run();
+    setInterval(() => {
+        if (streamingsRefreshDue(new Date(), lastRunDay)) run();
+    }, 10 * 60 * 1000);
+}
+
+/** A service as the tab shows it: our label and the logo TMDB has for it. */
+async function streamingsServices() {
+    const [ movie, tv ] = await Promise.all(STREAMINGS_KINDS.map(providerIds));
+    return STREAMINGS_SERVICES.map(key => ({
+        key,
+        name: STREAMINGS_LABELS[key] || tv.get(key).name,
+        logo: movie.get(key).logo || tv.get(key).logo
+    }));
+}
+
+// the library state is added per request; titles on a streaming service are out digitally
+const onStreaming = items => items.map(it => ({ ...it, onStreaming: true }));
+
+async function streamingsRoute(user, service, kind, section, query) {
+    if (!STREAMINGS_SERVICES.includes(service) || !STREAMINGS_KINDS.includes(kind)) throw new HttpError(404, 'não encontrado');
+    const store = getStreamingsStore();
+
+    if (section) {
+        if (!streamingSections(service, kind).some(s => s.id === section)) throw new HttpError(404, 'Seção desconhecida');
+        const sort = STREAMINGS_SORTS.includes(query.get('sort')) ? query.get('sort') : '';
+        const page = Math.min(STREAMINGS_MAX_PAGE, Math.max(1, Math.floor(Number(query.get('page'))) || 1));
+        const result = await store.page(service, kind, section, sort, page);
+        return { ...result, items: await decorate(user, onStreaming(result.items)) };
+    }
+
+    if (!store.home(service, kind).updatedAt) await store.fill(service, kind);
+    const home = streamingsHomeResponse(store, service, kind);
+    const [ services, ctx ] = await Promise.all([ streamingsServices(), stateContext(user) ]);
+    const sections = await Promise.all(home.sections.map(async s => ({ ...s, items: await decorate(user, onStreaming(s.items), ctx) })));
+    return { service: services.find(x => x.key === service), kind, updatedAt: home.updatedAt, sections };
 }
 
 
@@ -2061,7 +2270,12 @@ async function route(req, url) {
 
     if (p === '/api/search') return search(user, url.searchParams.get('q') || '');
 
-    let m = p.match(/^\/api\/streaming\/(movie|tv|anime)$/);
+    if (p === '/api/streamings') return { services: await streamingsServices() };
+
+    let m = p.match(/^\/api\/streamings\/([^/]+)\/([^/]+)(?:\/([^/]+))?$/);
+    if (m) return streamingsRoute(user, m[1], m[2], m[3], url.searchParams);
+
+    m = p.match(/^\/api\/streaming\/(movie|tv|anime)$/);
     if (m) return streaming(user, m[1]);
 
     m = p.match(/^\/api\/title\/(movie|tv)\/(\d+)$/);
@@ -2160,4 +2374,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     });
     startAutoImport();
     startSubtitlePrep();
+    startStreamings();
 }

@@ -53,6 +53,8 @@ services:
       # SUBTITLE_PREP_END_HOUR: "8"   # não começa novos itens a partir desta hora (hora local)
       # Arquivo da Watchlist de cada usuário (opcional; padrão: watchlist.json ao lado do .mjs)
       # WATCHLIST_FILE: "/app/watchlist.json"
+      # Cópia diária da aba Streamings (opcional; padrão: streamings.json ao lado do .mjs)
+      # STREAMINGS_FILE: "/app/streamings.json"
       # Quem pode baixar: admins | all | nomes separados por vírgula (ex.: andre,maria)
       ALLOW_DOWNLOAD: "admins"
       TMDB_LANGUAGE: "pt-BR"
