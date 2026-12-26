@@ -388,6 +388,59 @@ async function streaming(user, kind) {
 }
 
 
+/* ---------------- Streamings tab (sections of each service) ---------------- */
+
+export const STREAMINGS_SERVICES = PROVIDERS.map(p => p.key);
+
+const FIXED_SECTIONS = [
+    { id: 'trending', title: 'Em alta hoje' },
+    { id: 'new', title: 'Lançamentos' },
+    { id: 'popular', title: 'Mais populares' }
+];
+const genreSections = list => list.map(([ id, title ]) => ({ id: `g${id}`, title }));
+const GENRE_SECTIONS = {
+    movie: genreSections([
+        [ 28, 'Ação' ], [ 35, 'Comédia' ], [ 27, 'Terror' ], [ 878, 'Ficção científica' ],
+        [ 18, 'Drama' ], [ 10749, 'Romance' ], [ 16, 'Animação' ], [ 99, 'Documentário' ]
+    ]),
+    tv: genreSections([
+        [ 10759, 'Ação e aventura' ], [ 35, 'Comédia' ], [ 18, 'Drama' ], [ 80, 'Crime' ],
+        [ 10765, 'Ficção científica e fantasia' ], [ 9648, 'Mistério' ], [ 16, 'Animação' ], [ 99, 'Documentário' ]
+    ])
+};
+
+/** The rows of one service, in display order. Crunchyroll is all anime, so it has no genre rows. */
+export function streamingSections(service, kind) {
+    return service === 'crunchyroll' ? [ ...FIXED_SECTIONS ] : [ ...FIXED_SECTIONS, ...GENRE_SECTIONS[kind] ];
+}
+
+/**
+ * TMDB discover params of a section. The section sets which titles qualify; `sort` (the grid's
+ * "Ordenar") only changes their order and the vote minimum that order needs.
+ */
+export function sectionParams(service, kind, section, sort, providerId, now) {
+    if (!streamingSections(service, kind).some(s => s.id === section)) throw new HttpError(404, 'Seção desconhecida');
+    const dateField = kind === 'movie' ? 'primary_release_date' : 'first_air_date';
+    const params = {
+        with_watch_providers: providerId,
+        watch_region: config.region,
+        with_watch_monetization_types: 'flatrate',
+        ...(service === 'crunchyroll' ? { with_genres: 16, with_original_language: 'ja' } : {})
+    };
+    if (section.startsWith('g')) params.with_genres = Number(section.slice(1));
+    // no vote minimum on "trending": a premiere has hardly any votes on its first days
+    if (section === 'trending') params[`${dateField}.gte`] = isoDay(now - (kind === 'movie' ? 180 : 90) * DAY);
+    const order = sort || (section === 'trending' || section === 'new' ? section : 'popular');
+    if (section === 'trending' || section === 'new' || order === 'new') params[`${dateField}.lte`] = isoDay(now);
+
+    if (order === 'new') Object.assign(params, { sort_by: `${dateField}.desc`, 'vote_count.gte': 5 });
+    else if (order === 'rating') Object.assign(params, { sort_by: 'vote_average.desc', 'vote_count.gte': kind === 'movie' ? 200 : 100 });
+    else if (order === 'trending') params.sort_by = 'popularity.desc';
+    else Object.assign(params, { sort_by: 'popularity.desc', 'vote_count.gte': kind === 'movie' ? 50 : 20 });
+    return params;
+}
+
+
 /* ---------------- Jellyfin library index (what the user already has) ---------------- */
 
 async function libraryIndex(user) {

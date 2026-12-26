@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { assembleWatchlist, cached, config, createGrabGuard, createWatchlistStore, explainGrabError, embeddedTextSubtitle, inPrepWindow, isPtbrIndexer, parseHour, parseService, pickSonarrRoot, prepareSubtitles, ptbrOf, shouldPrune } from './freitas-bridge.mjs';
+import { assembleWatchlist, cached, config, createGrabGuard, createWatchlistStore, explainGrabError, embeddedTextSubtitle, inPrepWindow, isPtbrIndexer, parseHour, parseService, pickSonarrRoot, prepareSubtitles, ptbrOf, sectionParams, shouldPrune, STREAMINGS_SERVICES, streamingSections } from './freitas-bridge.mjs';
 
 const sub = (index, extra) => ({ Type: 'Subtitle', Index: index, ...extra });
 const withSubs = (id, msId, streams) => ({ Id: id, MediaSources: [{ Id: msId, MediaStreams: streams }] });
@@ -481,5 +481,80 @@ describe('PT-BR trackers by default', () => {
 
     it('still leaves the other trackers out', () => {
         expect(isPtbrIndexer('TorrentLeech')).toBe(false);
+    });
+});
+
+describe('streamings sections', () => {
+    const now = Date.UTC(2026, 11, 26);
+
+    it('lists the services in display order', () => {
+        expect(STREAMINGS_SERVICES).toEqual([ 'netflix', 'prime', 'disney', 'max', 'apple', 'paramount', 'globoplay', 'crunchyroll' ]);
+    });
+
+    it('has the fixed rows followed by the genre rows', () => {
+        const tv = streamingSections('max', 'tv');
+        expect(tv.map(s => s.id)).toEqual([ 'trending', 'new', 'popular', 'g10759', 'g35', 'g18', 'g80', 'g10765', 'g9648', 'g16', 'g99' ]);
+        expect(tv.slice(0, 4).map(s => s.title)).toEqual([ 'Em alta hoje', 'Lançamentos', 'Mais populares', 'Ação e aventura' ]);
+        expect(streamingSections('netflix', 'movie').map(s => `${s.id} ${s.title}`).slice(3)).toEqual([
+            'g28 Ação', 'g35 Comédia', 'g27 Terror', 'g878 Ficção científica', 'g18 Drama', 'g10749 Romance', 'g16 Animação', 'g99 Documentário'
+        ]);
+    });
+
+    it('has no genre rows on Crunchyroll', () => {
+        expect(streamingSections('crunchyroll', 'tv').map(s => s.id)).toEqual([ 'trending', 'new', 'popular' ]);
+    });
+
+    it('takes recent premieres into "trending" without a vote minimum', () => {
+        const p = sectionParams('max', 'tv', 'trending', '', 1899, now);
+        expect(p).toMatchObject({
+            sort_by: 'popularity.desc',
+            'first_air_date.gte': '2026-09-27',
+            'first_air_date.lte': '2026-12-26',
+            with_watch_providers: 1899,
+            with_watch_monetization_types: 'flatrate',
+            watch_region: config.region
+        });
+        expect(p).not.toHaveProperty('vote_count.gte');
+        expect(sectionParams('netflix', 'movie', 'trending', '', 8, now)['primary_release_date.gte']).toBe('2026-06-29');
+    });
+
+    it('sorts "new" by release date up to today', () => {
+        expect(sectionParams('netflix', 'movie', 'new', '', 8, now)).toMatchObject({
+            sort_by: 'primary_release_date.desc', 'primary_release_date.lte': '2026-12-26', 'vote_count.gte': 5
+        });
+        expect(sectionParams('netflix', 'tv', 'new', '', 8, now).sort_by).toBe('first_air_date.desc');
+    });
+
+    it('filters genre rows on top of "popular"', () => {
+        expect(sectionParams('netflix', 'movie', 'g27', '', 8, now)).toMatchObject({
+            with_genres: 27, sort_by: 'popularity.desc', 'vote_count.gte': 50
+        });
+        expect(sectionParams('netflix', 'tv', 'popular', '', 8, now)['vote_count.gte']).toBe(20);
+    });
+
+    it('lets the grid override the order, keeping the section filters', () => {
+        expect(sectionParams('netflix', 'tv', 'popular', 'rating', 8, now)).toMatchObject({ sort_by: 'vote_average.desc', 'vote_count.gte': 100 });
+        expect(sectionParams('netflix', 'movie', 'popular', 'rating', 8, now)['vote_count.gte']).toBe(200);
+        expect(sectionParams('netflix', 'movie', 'g27', 'new', 8, now)).toMatchObject({
+            with_genres: 27, sort_by: 'primary_release_date.desc', 'primary_release_date.lte': '2026-12-26', 'vote_count.gte': 5
+        });
+        const trending = sectionParams('netflix', 'movie', 'g27', 'trending', 8, now);
+        expect(trending).toMatchObject({ with_genres: 27, sort_by: 'popularity.desc' });
+        expect(trending).not.toHaveProperty('vote_count.gte');
+        // another order must not let unreleased titles or old ones into a dated section
+        expect(sectionParams('netflix', 'tv', 'trending', 'rating', 8, now)).toMatchObject({
+            'first_air_date.gte': '2026-09-27', 'first_air_date.lte': '2026-12-26'
+        });
+        expect(sectionParams('netflix', 'tv', 'new', 'trending', 8, now)['first_air_date.lte']).toBe('2026-12-26');
+    });
+
+    it('keeps Crunchyroll to Japanese animation', () => {
+        expect(sectionParams('crunchyroll', 'movie', 'popular', '', 283, now)).toMatchObject({ with_genres: 16, with_original_language: 'ja' });
+    });
+
+    it('rejects unknown sections with a 404', () => {
+        for (const [ service, section ] of [ [ 'netflix', 'nope' ], [ 'crunchyroll', 'g35' ], [ 'netflix', 'g28' ] ]) {
+            expect(() => sectionParams(service, 'tv', section, '', 8, now)).toThrow(expect.objectContaining({ status: 404 }));
+        }
     });
 });
