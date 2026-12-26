@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { assembleWatchlist, cached, config, createGrabGuard, createServer, createStreamingsStore, createWatchlistStore, fetchStreamingsPage, streamingsHomeResponse, streamingsRefreshDue, explainGrabError, embeddedTextSubtitle, inPrepWindow, isPtbrIndexer, parseHour, parseService, pickSonarrRoot, prepareSubtitles, ptbrOf, sectionParams, shouldPrune, STREAMINGS_SERVICES, streamingSections } from './freitas-bridge.mjs';
+import { assembleWatchlist, cached, config, createGrabGuard, createServer, createStreamingsStore, createStreamingsTick, createWatchlistStore, fetchStreamingsPage, streamingsHomeResponse, streamingsRefreshDue, explainGrabError, embeddedTextSubtitle, inPrepWindow, isPtbrIndexer, parseHour, parseService, pickSonarrRoot, prepareSubtitles, ptbrOf, sectionParams, shouldPrune, STREAMINGS_SERVICES, streamingSections } from './freitas-bridge.mjs';
 
 const sub = (index, extra) => ({ Type: 'Subtitle', Index: index, ...extra });
 const withSubs = (id, msId, streams) => ({ Id: id, MediaSources: [{ Id: msId, MediaStreams: streams }] });
@@ -662,6 +662,78 @@ describe('createStreamingsStore', () => {
         await Promise.all([ store.fill('crunchyroll', 'tv'), store.fill('crunchyroll', 'tv') ]);
         expect(fetchPage).toHaveBeenCalledTimes(3);
         expect(store.home('crunchyroll', 'tv').sections).toHaveLength(3);
+    });
+});
+
+describe('streamings partial failures', () => {
+    const DAY1 = Date.parse('2026-12-26T07:00:00Z');
+    const DAY2 = Date.parse('2026-12-27T07:00:00Z');
+    let dir;
+    let file;
+    let clock;
+    let broken;
+    let fetchPage;
+    let store;
+    beforeEach(async () => {
+        dir = await fs.mkdtemp(path.join(os.tmpdir(), 'streamings-partial-'));
+        file = path.join(dir, 'streamings.json');
+        clock = DAY1;
+        broken = () => false;
+        fetchPage = vi.fn(async (service, kind, section) => {
+            if (broken(service, kind, section)) throw new Error('429');
+            return { items: [ { tmdbId: 1, title: 'A' } ], totalPages: 1 };
+        });
+        store = createStreamingsStore({ file, fetchPage, now: () => clock });
+    });
+    afterEach(async () => {
+        await fs.rm(dir, { recursive: true, force: true });
+    });
+
+    const trendingDown = (service, kind, section) => service === 'netflix' && kind === 'tv' && section === 'trending';
+    const ids = () => store.home('netflix', 'tv').sections.map(s => s.id);
+
+    it('retries only the section that failed on the first build, on a later tick', async () => {
+        const tick = createStreamingsTick(store, () => new Date(clock));
+        broken = trendingDown;
+        await tick();
+        expect(ids()).not.toContain('trending');
+        expect(ids()).toContain('popular');
+        expect(streamingsHomeResponse(store, 'netflix', 'tv').updatedAt).toBe('2026-12-26T07:00:00.000Z');
+        broken = () => false;
+        fetchPage.mockClear();
+        clock += 10 * 60000;
+        await tick();
+        expect(fetchPage.mock.calls).toEqual([ [ 'netflix', 'tv', 'trending', '', 1 ] ]);
+        expect(ids()[0]).toBe('trending');
+        await expect(fs.readFile(file, 'utf8')).resolves.toContain('"trending"');
+        fetchPage.mockClear();
+        await tick();
+        expect(fetchPage).not.toHaveBeenCalled();
+    });
+
+    it('does not date old rows as new when a daily refresh fails in part', async () => {
+        await store.refresh();
+        clock = DAY2;
+        broken = (service, kind, section) => service === 'netflix' && kind === 'tv' && section !== 'popular';
+        await store.refresh();
+        expect(store.home('netflix', 'tv').updatedAt).toBe('2026-12-26T07:00:00.000Z');
+        expect(store.home('max', 'tv').updatedAt).toBe('2026-12-27T07:00:00.000Z');
+        broken = () => false;
+        await store.retryFailed();
+        expect(store.home('netflix', 'tv').updatedAt).toBe('2026-12-27T07:00:00.000Z');
+    });
+
+    it('gives 502, not an empty service, when the only answers were empty and others failed', async () => {
+        const some = createStreamingsStore({
+            file,
+            now: () => clock,
+            fetchPage: async (service, kind, section) => {
+                if (section === 'trending') throw new Error('429');
+                return { items: [], totalPages: 0 };
+            }
+        });
+        await some.refresh();
+        expect(() => streamingsHomeResponse(some, 'crunchyroll', 'movie')).toThrow(expect.objectContaining({ status: 502 }));
     });
 });
 

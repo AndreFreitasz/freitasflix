@@ -477,10 +477,12 @@ export async function fetchStreamingsPage(service, kind, section, sort, page) {
 }
 
 export function createStreamingsStore({ file, fetchPage, now }) {
-    // homes: "service/kind" -> { updatedAt, sections: { id: { items, totalPages } } }
+    // homes: "service/kind" -> { sections: { id: { items, totalPages, fetchedAt } } }
     let data = { updatedAt: null, homes: {} };
     let refreshing = null;
+    let retrying = null;
     const filling = new Map();
+    const failed = new Map(); // "service/kind/section" -> [ service, kind, section ], waiting for a retry
     let chain = Promise.resolve();
 
     const entryOf = (service, kind, section) => data.homes[`${service}/${kind}`]?.sections[section];
@@ -494,24 +496,38 @@ export function createStreamingsStore({ file, fetchPage, now }) {
         return chain;
     };
 
-    /** Fetches every section of one service × kind; a failed one keeps what it had. */
-    const build = async (service, kind) => {
+    /** Fetches one section; on failure it keeps what it had and is queued for a retry. */
+    const fetchSection = async (service, kind, id) => {
         const key = `${service}/${kind}`;
-        const results = await Promise.all(streamingSections(service, kind).map(async ({ id }) => {
-            try {
-                const { items, totalPages } = await fetchPage(service, kind, id, '', 1);
-                const home = (data.homes[key] ||= { updatedAt: null, sections: {} });
-                home.sections[id] = { items, totalPages };
-                return { ok: true };
-            } catch (err) {
-                return { ok: false, error: err.message };
-            }
-        }));
-        const ok = results.filter(r => r.ok).length;
-        if (ok) data.homes[key].updatedAt = new Date(now()).toISOString();
-        const failed = results.filter(r => !r.ok);
-        if (failed.length) log(`streamings: ${key} falhou em ${failed.length} seções:`, failed[0].error);
-        return ok;
+        try {
+            const { items, totalPages } = await fetchPage(service, kind, id, '', 1);
+            const home = (data.homes[key] ||= { sections: {} });
+            home.sections[id] = { items, totalPages, fetchedAt: new Date(now()).toISOString() };
+            failed.delete(`${key}/${id}`);
+            return { ok: true };
+        } catch (err) {
+            failed.set(`${key}/${id}`, [ service, kind, id ]);
+            return { ok: false, error: err.message };
+        }
+    };
+
+    /** Fetches every section of one service × kind. */
+    const build = async (service, kind) => {
+        const results = await Promise.all(streamingSections(service, kind).map(s => fetchSection(service, kind, s.id)));
+        const errors = results.filter(r => !r.ok);
+        if (errors.length) log(`streamings: ${service}/${kind} falhou em ${errors.length} seções:`, errors[0].error);
+        return results.length - errors.length;
+    };
+
+    // as old as the oldest row on show, so rows kept from a failed refresh are not dated as new
+    const homeUpdatedAt = (service, kind) => streamingSections(service, kind)
+        .map(s => entryOf(service, kind, s.id)?.fetchedAt)
+        .filter(Boolean)
+        .sort()[0] || null;
+
+    const commit = async () => {
+        data.updatedAt = new Date(now()).toISOString();
+        await save();
     };
 
     return {
@@ -534,13 +550,27 @@ export function createStreamingsStore({ file, fetchPage, now }) {
                 for (const service of STREAMINGS_SERVICES) {
                     for (const kind of STREAMINGS_KINDS) ok += await build(service, kind);
                 }
-                if (!ok) return;
-                data.updatedAt = new Date(now()).toISOString();
-                await save();
+                if (ok) await commit();
             })().finally(() => {
                 refreshing = null;
             });
             return refreshing;
+        },
+        /** Fetches again only the sections that failed. */
+        retryFailed() {
+            if (refreshing) return refreshing;
+            retrying ||= (async () => {
+                let ok = 0;
+                for (const args of [ ...failed.values() ]) ok += (await fetchSection(...args)).ok ? 1 : 0;
+                if (ok) await commit();
+            })().finally(() => {
+                retrying = null;
+            });
+            return retrying;
+        },
+        /** True while some section of this service × kind is waiting for a retry. */
+        incomplete(service, kind) {
+            return [ ...failed.keys() ].some(k => k.startsWith(`${service}/${kind}/`));
         },
         /** Builds one service × kind on demand, for requests that arrive before the snapshot has it. */
         fill(service, kind) {
@@ -556,7 +586,7 @@ export function createStreamingsStore({ file, fetchPage, now }) {
             const sections = streamingSections(service, kind)
                 .map(s => ({ ...s, items: entryOf(service, kind, s.id)?.items || [] }))
                 .filter(s => s.items.length);
-            return { updatedAt: data.homes[`${service}/${kind}`]?.updatedAt || null, sections };
+            return { updatedAt: homeUpdatedAt(service, kind), sections };
         },
         async page(service, kind, section, sort, page) {
             const stored = !sort && page === 1 && entryOf(service, kind, section);
@@ -572,10 +602,10 @@ export function createStreamingsStore({ file, fetchPage, now }) {
     };
 }
 
-/** The rows of a home; 502 when there was never anything to show, as opposed to an empty service. */
+/** The rows of a home; 502 when there is nothing to show because TMDB failed, unlike an empty service. */
 export function streamingsHomeResponse(store, service, kind) {
     const home = store.home(service, kind);
-    if (!home.sections.length && !home.updatedAt) throw new HttpError(502, STREAMINGS_UNAVAILABLE);
+    if (!home.sections.length && (!home.updatedAt || store.incomplete(service, kind))) throw new HttpError(502, STREAMINGS_UNAVAILABLE);
     return home;
 }
 
@@ -593,28 +623,37 @@ function getStreamingsStore() {
     return streamingsStore;
 }
 
-export function startStreamings() {
-    if (!config.tmdbKey) return;
-    const store = getStreamingsStore();
+/**
+ * What the timer does: the full refresh at start and once a day; on the other ticks, a retry
+ * of whatever failed.
+ */
+export function createStreamingsTick(store, clock = () => new Date()) {
     let lastRunDay = '';
-    const run = async () => {
-        const day = new Date().toDateString();
-        // a start before 04:00 does not count as today's run
-        if (new Date().getHours() >= STREAMINGS_REFRESH_HOUR) lastRunDay = day;
-        const before = store.updatedAt;
+    let started = false;
+    return async () => {
+        const date = clock();
         try {
-            await store.refresh();
+            if (!started || streamingsRefreshDue(date, lastRunDay)) {
+                started = true;
+                // a start before 04:00 does not count as today's run
+                if (date.getHours() >= STREAMINGS_REFRESH_HOUR) lastRunDay = date.toDateString();
+                const before = store.updatedAt;
+                await store.refresh();
+                if (store.updatedAt !== before) log('streamings: catálogo atualizado');
+            } else {
+                await store.retryFailed();
+            }
         } catch (err) {
             log('streamings: atualização falhou:', err.message);
         }
-        // nothing came from TMDB: try again on the next tick
-        if (store.updatedAt === before) lastRunDay = '';
-        else log('streamings: catálogo atualizado');
     };
-    run();
-    setInterval(() => {
-        if (streamingsRefreshDue(new Date(), lastRunDay)) run();
-    }, 10 * 60 * 1000);
+}
+
+export function startStreamings() {
+    if (!config.tmdbKey) return;
+    const tick = createStreamingsTick(getStreamingsStore());
+    tick();
+    setInterval(tick, 10 * 60 * 1000);
 }
 
 /** A service as the tab shows it: our label and the logo TMDB has for it. */
