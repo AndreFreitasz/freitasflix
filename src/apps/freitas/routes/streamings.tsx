@@ -6,20 +6,21 @@ import layoutManager from 'components/layoutManager';
 import { useStreamingHome } from '../bridge';
 import FreitasPage, { SkeletonRow } from '../components/Layout';
 import ServiceBar from '../components/streamings/ServiceBar';
+import StreamGrid from '../components/streamings/StreamGrid';
 import StreamHero from '../components/streamings/StreamHero';
 import StreamRows from '../components/streamings/StreamRows';
 import { usePageState } from '../pageMemory';
 import {
-    SERVICES, type StreamingsKind, emptyMessage, errorState, needsBridgeHelp, parseStreamingsQuery, streamingsHref, updatedLabel
+    SERVICES, type StreamingsKind, emptyMessage, errorState, gridTitle, needsBridgeHelp, parseStreamingsQuery, streamingsHref, updatedLabel
 } from '../streamings';
 import { pickHero } from '../windowing';
 import { BridgeHelp } from './descobrir';
 
-/** "Streamings": each service's highlight and rows, as inside its own app. */
+/** "Streamings": each service's highlight and rows, as inside its own app; "Ver tudo" opens a grid. */
 const Streamings: FC = () => {
     const [ params ] = useSearchParams();
     const navigate = useNavigate();
-    const { service, kind } = parseStreamingsQuery(params);
+    const { service, kind, section, sort } = parseStreamingsQuery(params);
     const label = SERVICES.find(s => s.key === service)?.label || '';
     const { data, isPending, error, refetch } = useStreamingHome(service, kind);
     const mainRef = useRef<HTMLElement>(null);
@@ -49,6 +50,24 @@ const Streamings: FC = () => {
     const trending = sections.find(s => s.id === 'trending')?.items || [];
     const hero = pickHero(trending);
     const failure = data ? undefined : error;
+
+    if (section) {
+        return (
+            <FreitasPage id='freitasStreamingsPage' title='Streamings'>
+                <main className={`fp-st fp-st--${service}`}>
+                    <StreamGrid
+                        key={`${service}-${kind}-${section}`}
+                        service={service}
+                        label={label}
+                        kind={kind}
+                        section={section}
+                        sort={sort}
+                        title={gridTitle(section, data?.sections)}
+                    />
+                </main>
+            </FreitasPage>
+        );
+    }
 
     return (
         <FreitasPage id='freitasStreamingsPage' title='Streamings'>

@@ -70,3 +70,38 @@ export function rowMounted(index: number, focusedRow: number, count: number): bo
     const range = windowRange(focusedRow, count, 2);
     return index >= range.start && index <= range.end;
 }
+
+export interface GridView<T> {
+    lines: T[][]
+    /** first and last mounted line (end is -1 with no lines) */
+    start: number
+    end: number
+    /** lines left out above and below, replaced by spacers of the same height */
+    topLines: number
+    bottomLines: number
+    /** a page failed to load: the grid ends with a "Tentar de novo" card */
+    retryCard: boolean
+}
+
+/** What the "Ver tudo" grid draws: titles once each, in lines, mounted within three of the focused one. */
+export function gridView<T extends { tmdbId: number }>(pages: { items: T[] }[], perLine: number, focusedLine: number, failed: boolean): GridView<T> {
+    const lines = toLines(mergePages(pages.map(page => page.items)), perLine);
+    const range = windowRange(focusedLine, lines.length, 3);
+    return {
+        lines: lines,
+        start: range.start,
+        end: range.end,
+        topLines: range.start,
+        bottomLines: lines.length - 1 - range.end,
+        retryCard: failed
+    };
+}
+
+/**
+ * True when the grid should ask for its next page by itself. Never before the first line,
+ * while something is loading, or after a failure (the retry card asks then).
+ */
+export function wantsNextPage(focusLine: number, loadedLines: number, query: { hasNextPage: boolean, fetching: boolean, failed: boolean }): boolean {
+    if (!loadedLines || !query.hasNextPage || query.fetching || query.failed) return false;
+    return shouldLoadMore(focusLine, loadedLines);
+}

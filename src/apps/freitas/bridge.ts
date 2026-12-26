@@ -416,7 +416,9 @@ export function useStreamingGrid(service: string, kind: MediaKind, section: stri
         getNextPageParam: last => (last.page < last.totalPages ? last.page + 1 : undefined),
         enabled: enabled && !!section,
         retry: 1,
-        staleTime: 30 * 60 * 1000
+        staleTime: 30 * 60 * 1000,
+        // "Voltar" from a title finds the loaded pages, and the card, still there
+        gcTime: 60 * 60 * 1000
     });
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-    SERVICES, emptyMessage, errorState, navLibraries, needsBridgeHelp, parseStreamingsQuery, streamingsHref, updatedLabel
+    SERVICES, emptyMessage, errorState, navLibraries, needsBridgeHelp, parseStreamingsQuery, streamingsHref, updatedLabel, activeSort, gridTitle
 } from './streamings';
 
 const parse = (query: string) => parseStreamingsQuery(new URLSearchParams(query));
@@ -132,5 +132,37 @@ describe('needsBridgeHelp', () => {
 
     it('does not blame the bridge for other failures', () => {
         expect([ { code: 502 }, new Error('x'), null ].map(needsBridgeHelp)).toEqual([ false, false, false ]);
+    });
+});
+
+describe('gridTitle', () => {
+    it('uses the title of the section as the bridge sent it', () => {
+        expect(gridTitle('g18', [{ id: 'g18', title: 'Drama' }])).toBe('Drama');
+    });
+
+    it('names the fixed sections from their id while the rows are not loaded', () => {
+        expect([ 'trending', 'new', 'popular' ].map(id => gridTitle(id))).toEqual([ 'Em alta hoje', 'Lançamentos', 'Mais populares' ]);
+    });
+
+    it('names a genre section from its id', () => {
+        expect(gridTitle('g10759', [])).toBe('Ação e aventura');
+    });
+
+    it('has a generic name for a genre it does not know', () => {
+        expect(gridTitle('g1')).toBe('Todos os títulos');
+    });
+});
+
+describe('activeSort', () => {
+    it('lights the sort chosen in the URL', () => {
+        expect(activeSort('new', 'rating')).toBe('rating');
+    });
+
+    it('lights "Lançamento" on the new releases section', () => {
+        expect(activeSort('new', '')).toBe('new');
+    });
+
+    it('lights "Em alta" on the sections ordered by popularity', () => {
+        expect([ 'trending', 'popular', 'g35' ].map(id => activeSort(id, ''))).toEqual([ 'trending', 'trending', 'trending' ]);
     });
 });

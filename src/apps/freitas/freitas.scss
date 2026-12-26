@@ -3373,6 +3373,128 @@ html.layout-tv {
     }
 }
 
+/* "Ver tudo" grid */
+.fp-st-ghead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    padding-top: u(12);
+    padding-bottom: u(8);
+}
+
+.fp-st-ghead__back {
+    flex: none;
+    margin-right: u(23);
+}
+
+.fp-st-ghead__text {
+    flex: 1 1 auto;
+}
+
+.fp-st-ghead__crumb {
+    color: var(--fp-muted);
+    font-size: u(15);
+    font-weight: 600;
+}
+
+.fp-root .fp-st-ghead__title {
+    margin: u(2) 0 0;
+    color: #fff;
+    font-size: u(34);
+    font-weight: 900;
+    letter-spacing: -0.025em;
+}
+
+.fp-st-ghead__count {
+    margin-top: u(4);
+    color: var(--fp-muted);
+    font-size: u(15);
+}
+
+.fp-st-ghead__sort {
+    display: flex;
+    align-items: center;
+}
+
+.fp-st-ghead__label {
+    margin-right: u(5);
+    color: var(--fp-muted);
+    font-size: u(15);
+}
+
+.fp-st-sort {
+    height: u(40);
+    margin: 0 0 0 u(8);
+    padding: 0 u(18);
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--fp-ink-3);
+    font-family: inherit;
+    font-size: u(16);
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &.is-on {
+        background: #f5f5f7;
+        border-color: #f5f5f7;
+        color: #0b0b0e;
+    }
+}
+
+/* 8 per line; the spacing is padding, so a line's height is the whole step to the next one */
+.fp-st-line {
+    position: relative;
+    display: flex;
+    padding-top: u(10);
+    padding-bottom: u(10);
+
+    > .fp-card {
+        flex: none;
+        width: calc((100% - #{u(98)}) / 8);
+        margin-right: u(14);
+
+        &:nth-child(8) {
+            margin-right: 0;
+        }
+    }
+
+    .fp-plate {
+        left: u(6);
+        right: u(6);
+        bottom: u(6);
+        padding: u(7) u(9);
+    }
+
+    .fp-plate__title {
+        font-size: u(15);
+        line-height: u(18);
+    }
+}
+
+.fp-st-retry {
+    font-family: inherit;
+}
+
+/* phones: 8 across would be unreadable, so a line wraps into two of 4 (never on TVs) */
+@media (max-width: 700px) {
+    html:not(.layout-tv) .fp-st-line {
+        flex-wrap: wrap;
+        padding-top: 0;
+        padding-bottom: 0;
+
+        > .fp-card {
+            width: calc((100% - #{u(42)}) / 4);
+            margin-bottom: u(14);
+
+            &:nth-child(4) {
+                margin-right: 0;
+            }
+        }
+    }
+}
+
 /* each service tints its surroundings; the focus ring stays purple */
 $fp-st-accents: (
     netflix: #e50914,
@@ -3394,6 +3516,10 @@ $fp-st-accents: (
 
         .fp-st-bd__glow {
             background: radial-gradient(closest-side, $accent, transparent);
+        }
+
+        .fp-st-ghead__svc {
+            color: $accent;
         }
     }
 }
@@ -3850,7 +3976,8 @@ html.layout-tv .fp-st {
     .fp-card__frame,
     .fp-btn-play,
     .fp-st-svc,
-    .fp-st-kind__opt {
+    .fp-st-kind__opt,
+    .fp-st-sort {
         transition: none;
     }
 

@@ -79,3 +79,31 @@ export function needsBridgeHelp(err: unknown): boolean {
     const code = (err as { code?: number } | null)?.code;
     return code === 0 || code === 404;
 }
+
+const SECTION_TITLES: Record<string, string> = {
+    trending: 'Em alta hoje',
+    new: 'Lançamentos',
+    popular: 'Mais populares',
+    g28: 'Ação',
+    g35: 'Comédia',
+    g27: 'Terror',
+    g878: 'Ficção científica',
+    g18: 'Drama',
+    g10749: 'Romance',
+    g16: 'Animação',
+    g99: 'Documentário',
+    g10759: 'Ação e aventura',
+    g80: 'Crime',
+    g10765: 'Ficção científica e fantasia',
+    g9648: 'Mistério'
+};
+
+/** Title of the grid: the section's own when the rows are loaded, else one derived from its id. */
+export function gridTitle(section: string, sections?: { id: string, title: string }[]): string {
+    return sections?.find(s => s.id === section)?.title || SECTION_TITLES[section] || 'Todos os títulos';
+}
+
+/** The sort chip that is lit: the chosen one, else the order the section already has. */
+export function activeSort(section: string, sort: StreamingsSort): Exclude<StreamingsSort, ''> {
+    return sort || (section === 'new' ? 'new' : 'trending');
+}

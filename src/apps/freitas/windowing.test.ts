@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergePages, pickHero, rowMounted, shouldLoadMore, toLines, windowRange } from './windowing';
+import { gridView, mergePages, pickHero, rowMounted, shouldLoadMore, toLines, wantsNextPage, windowRange } from './windowing';
 
 describe('windowRange', () => {
     it('clamps the start at zero when the focus is near the top', () => {
@@ -79,5 +79,61 @@ describe('rowMounted', () => {
 
     it('mounts two rows either side of the focused one', () => {
         expect(mounted(5)).toEqual([3, 4, 5, 6, 7]);
+    });
+});
+
+/** Three bridge pages of 20 titles each. */
+const threePages = () => [0, 1, 2].map((p) => ({ items: Array.from({ length: 20 }, (_, i) => ({ tmdbId: p * 20 + i + 1 })) }));
+
+describe('gridView', () => {
+    it('cuts the loaded pages into lines and mounts those around the first one', () => {
+        const view = gridView(threePages(), 8, 0, false);
+        expect(view.lines.length).toBe(8);
+        expect(view).toMatchObject({ start: 0, end: 3, topLines: 0, bottomLines: 4, retryCard: false });
+    });
+
+    it('moves the mounted lines with the focus', () => {
+        expect(gridView(threePages(), 8, 7, false)).toMatchObject({ start: 4, end: 7, topLines: 4, bottomLines: 0 });
+    });
+
+    it('asks for the retry card when a page failed', () => {
+        expect(gridView(threePages(), 8, 0, true).retryCard).toBe(true);
+    });
+
+    it('shows a title that came on two pages only once', () => {
+        const view = gridView([{ items: [{ tmdbId: 1 }, { tmdbId: 2 }] }, { items: [{ tmdbId: 2 }, { tmdbId: 3 }] }], 8, 0, false);
+        expect(view.lines).toEqual([[{ tmdbId: 1 }, { tmdbId: 2 }, { tmdbId: 3 }]]);
+    });
+
+    it('has nothing to mount or space before the first page arrives', () => {
+        expect(gridView([], 8, 0, false)).toMatchObject({ lines: [], start: 0, end: -1, topLines: 0, bottomLines: 0 });
+    });
+});
+
+describe('wantsNextPage', () => {
+    const ready = { hasNextPage: true, fetching: false, failed: false };
+
+    it('asks for the next page near the last loaded line', () => {
+        expect(wantsNextPage(1, 3, ready)).toBe(true);
+    });
+
+    it('waits while the focus is far from the end', () => {
+        expect(wantsNextPage(0, 8, ready)).toBe(false);
+    });
+
+    it('does not ask before the first line is loaded', () => {
+        expect(wantsNextPage(0, 0, ready)).toBe(false);
+    });
+
+    it('does not ask when there is no next page', () => {
+        expect(wantsNextPage(1, 3, { ...ready, hasNextPage: false })).toBe(false);
+    });
+
+    it('does not ask while a page is on its way', () => {
+        expect(wantsNextPage(1, 3, { ...ready, fetching: true })).toBe(false);
+    });
+
+    it('leaves a failed page to the retry card instead of asking again by itself', () => {
+        expect(wantsNextPage(1, 3, { ...ready, failed: true })).toBe(false);
     });
 });
