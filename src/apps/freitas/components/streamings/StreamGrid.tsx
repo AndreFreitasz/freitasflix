@@ -13,6 +13,8 @@ import { gridView, wantsNextPage } from '../../windowing';
 import { CatalogCard } from '../Catalog';
 import { Icon } from '../Icons';
 
+import { useScrollLine } from './useScrollLine';
+
 const PER_LINE = 8;
 
 const SORTS: { key: Exclude<StreamingsSort, ''>, label: string }[] = [
@@ -76,6 +78,7 @@ const StreamGrid: FC<StreamGridProps> = ({ service, label, kind, section, sort, 
         data, error, isPending, isFetching, isFetchingNextPage, isFetchNextPageError, hasNextPage, fetchNextPage, refetch
     } = useStreamingGrid(service, kind, section, sort);
     const ref = useRef<HTMLDivElement>(null);
+    const linesRef = useRef<HTMLDivElement>(null);
     const backRef = useRef<HTMLButtonElement>(null);
     // only the lines around this one have cards; kept so "Voltar" finds the card again
     const [ focusedLine, setFocusedLine ] = usePageState<number>('line', 0);
@@ -94,6 +97,8 @@ const StreamGrid: FC<StreamGridProps> = ({ service, label, kind, section, sort, 
             fetchNextPage().catch(() => undefined);
         }
     }, [ focusedLine, lineCount, hasNextPage, isFetching, failed, fetchNextPage ]);
+
+    useScrollLine(linesRef, lineCount, setFocusedLine);
 
     // the spacers stand for the lines left out: one full line tells the height of each
     useLayoutEffect(() => {
@@ -174,7 +179,7 @@ const StreamGrid: FC<StreamGridProps> = ({ service, label, kind, section, sort, 
     return (
         <div className='fp-st-grid' ref={ref} onFocus={onFocus}>
             <div className='fp-st-ghead fp-pad' data-nav-group='' data-scroll-top=''>
-                <button type='button' className='fp-btn-ghost fp-st-ghead__back' ref={backRef} onClick={onBack}>
+                <button type='button' className='fp-btn-ghost fp-st-ghead__back' ref={backRef} onClick={onBack} data-focus-fallback=''>
                     <Icon name='chevronLeft' size={20} className='' />
                     <span>Voltar</span>
                 </button>
@@ -203,14 +208,16 @@ const StreamGrid: FC<StreamGridProps> = ({ service, label, kind, section, sort, 
 
             {data && !count && !isFetching && <p className='fp-pad fp-empty'>{emptyMessage(label)}</p>}
 
-            {view.topLines > 0 && <div style={{ height: view.topLines * lineHeight }} />}
-            {lines}
+            <div ref={linesRef}>
+                {view.topLines > 0 && <div style={{ height: view.topLines * lineHeight }} />}
+                {lines}
+                {view.bottomLines > 0 && <div style={{ height: view.bottomLines * lineHeight }} />}
+            </div>
             {retryLine && (
                 <div className='fp-st-line fp-pad' data-nav-group='' data-line={lineCount}>
                     <RetryCard onRetry={onRetryPage} />
                 </div>
             )}
-            {view.bottomLines > 0 && <div style={{ height: view.bottomLines * lineHeight }} />}
             {(isPending || isFetchingNextPage) && <SkeletonLine />}
         </div>
     );

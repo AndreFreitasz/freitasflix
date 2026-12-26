@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gridView, mergePages, pickHero, rowMounted, shouldLoadMore, toLines, wantsNextPage, windowRange } from './windowing';
+import { gridView, lineFromScroll, mergePages, pickHero, rowMounted, shouldLoadMore, toLines, wantsNextPage, windowRange } from './windowing';
 
 describe('windowRange', () => {
     it('clamps the start at zero when the focus is near the top', () => {
@@ -135,5 +135,24 @@ describe('wantsNextPage', () => {
 
     it('leaves a failed page to the retry card instead of asking again by itself', () => {
         expect(wantsNextPage(1, 3, { ...ready, failed: true })).toBe(false);
+    });
+});
+
+describe('lineFromScroll', () => {
+    // a list of 10 lines of 300 px that starts 500 px down the page
+    it('gives the line at that height of the page', () => {
+        expect(lineFromScroll(1450, 500, 300, 10)).toBe(3);
+    });
+
+    it('stays on the first line above the list', () => {
+        expect(lineFromScroll(0, 500, 300, 10)).toBe(0);
+    });
+
+    it('stays on the last line below the list', () => {
+        expect(lineFromScroll(9000, 500, 300, 10)).toBe(9);
+    });
+
+    it('gives the first line while the height or the list is not there yet', () => {
+        expect([ lineFromScroll(1450, 500, 0, 10), lineFromScroll(1450, 500, 300, 0) ]).toEqual([ 0, 0 ]);
     });
 });

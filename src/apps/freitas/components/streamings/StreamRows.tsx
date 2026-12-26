@@ -1,10 +1,12 @@
-import React, { type FC, memo } from 'react';
+import React, { type FC, memo, useRef } from 'react';
 
 import type { StreamingSection } from '../../bridge';
 import { streamingsHref, type StreamingsKind } from '../../streamings';
 import { rowMounted } from '../../windowing';
 import { CatalogCard } from '../Catalog';
 import { Icon } from '../Icons';
+
+import { useScrollLine } from './useScrollLine';
 
 interface StreamRowProps {
     section: StreamingSection
@@ -52,23 +54,30 @@ interface StreamRowsProps {
     service: string
     kind: StreamingsKind
     focusedRow: number
+    /** the page was scrolled to another row without moving the focus */
+    onScrollRow: (row: number) => void
     /** when the catalog was last rebuilt, shown beside "Em alta hoje" */
     updated: string
 }
 
-const StreamRows: FC<StreamRowsProps> = ({ sections, service, kind, focusedRow, updated }) => (
-    <div className='fp-st-rows'>
-        {sections.map((section, i) => (
-            <StreamRow
-                key={`${service}-${kind}-${section.id}`}
-                section={section}
-                index={i}
-                mounted={rowMounted(i, focusedRow, sections.length)}
-                seeAllHref={streamingsHref({ service, kind, section: section.id })}
-                note={section.id === 'trending' ? updated : undefined}
-            />
-        ))}
-    </div>
-);
+const StreamRows: FC<StreamRowsProps> = ({ sections, service, kind, focusedRow, onScrollRow, updated }) => {
+    const ref = useRef<HTMLDivElement>(null);
+    useScrollLine(ref, sections.length, onScrollRow);
+
+    return (
+        <div className='fp-st-rows' ref={ref}>
+            {sections.map((section, i) => (
+                <StreamRow
+                    key={`${service}-${kind}-${section.id}`}
+                    section={section}
+                    index={i}
+                    mounted={rowMounted(i, focusedRow, sections.length)}
+                    seeAllHref={streamingsHref({ service, kind, section: section.id })}
+                    note={section.id === 'trending' ? updated : undefined}
+                />
+            ))}
+        </div>
+    );
+};
 
 export default StreamRows;

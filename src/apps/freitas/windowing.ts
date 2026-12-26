@@ -105,3 +105,13 @@ export function wantsNextPage(focusLine: number, loadedLines: number, query: { h
     if (!loadedLines || !query.hasNextPage || query.fetching || query.failed) return false;
     return shouldLoadMore(focusLine, loadedLines);
 }
+
+/**
+ * Line (or row) of a list found at `scrollTop`, a height in page pixels: what the window
+ * follows when the page is scrolled by a pointer instead of walked by the focus.
+ */
+export function lineFromScroll(scrollTop: number, gridTop: number, lineHeight: number, count: number): number {
+    if (lineHeight <= 0 || count <= 0) return 0;
+    const line = Math.floor((scrollTop - gridTop) / lineHeight);
+    return Math.max(0, Math.min(count - 1, line));
+}

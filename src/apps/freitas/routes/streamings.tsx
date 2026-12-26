@@ -108,6 +108,7 @@ const Streamings: FC = () => {
                         service={service}
                         kind={kind}
                         focusedRow={focusedRow}
+                        onScrollRow={setFocusedRow}
                         updated={updatedLabel(data?.updatedAt || null, new Date())}
                     />
                 )}

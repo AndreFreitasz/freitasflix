@@ -52,7 +52,8 @@ const FreitasPage: FC<PropsWithChildren<FreitasPageProps>> = ({ id, title, child
     const onGiveUp = useCallback(() => {
         if (!layoutManager.tv) return;
         window.scrollTo(0, 0);
-        rootRef.current?.querySelector<HTMLElement>('.fp-btn-play')?.focus();
+        // pages without a play button mark where the remote should land
+        rootRef.current?.querySelector<HTMLElement>('.fp-btn-play, [data-focus-fallback]')?.focus();
     }, []);
     useFocusMemory(rootRef, onGiveUp);
 
