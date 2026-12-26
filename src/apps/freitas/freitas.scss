@@ -3045,6 +3045,358 @@ html.layout-tv {
     }
 }
 
+/* ---------- Streamings tab ---------- */
+
+.fp-st {
+    position: relative;
+    padding-top: calc(var(--fp-header-h) + #{u(18)});
+    padding-bottom: u(96);
+}
+
+.fp-st-bd {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: u(655);
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.fp-st-bd__img {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 72%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+}
+
+.fp-st-bd__shade {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background:
+        linear-gradient(90deg, #0b0b0e 0%, #0b0b0e 28%, rgba(11, 11, 14, 0.86) 44%, rgba(11, 11, 14, 0.2) 70%, rgba(11, 11, 14, 0) 100%),
+        linear-gradient(0deg, #0b0b0e 0%, rgba(11, 11, 14, 0.85) 16%, rgba(11, 11, 14, 0) 46%);
+}
+
+.fp-st-bd__glow {
+    position: absolute;
+    right: u(-198);
+    top: u(-244);
+    width: u(838);
+    height: u(686);
+    border-radius: 50%;
+    opacity: 0.22;
+}
+
+.fp-st-bar {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    min-height: u(49);
+}
+
+.fp-st-services {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    /* the first name lines up with the page's edge */
+    margin-left: u(-15);
+}
+
+.fp-st-svc,
+.fp-st-kind__opt {
+    margin: 0;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.fp-st-svc {
+    position: relative;
+    height: u(43);
+    padding: 0 u(15);
+    margin-right: u(5);
+    border-radius: u(11);
+    color: var(--fp-muted);
+    font-size: u(18);
+
+    &.is-on {
+        color: #fff;
+        font-weight: 800;
+
+        &::after {
+            content: "";
+            position: absolute;
+            left: u(15);
+            right: u(15);
+            bottom: u(3);
+            height: u(3);
+            border-radius: u(2);
+        }
+    }
+}
+
+.fp-st-kind {
+    display: flex;
+    flex: none;
+    padding: u(4);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.fp-st-kind__opt {
+    height: u(38);
+    padding: 0 u(20);
+    border-radius: 999px;
+    color: var(--fp-ink-3);
+    font-size: u(16);
+
+    &:first-child {
+        margin-right: u(4);
+    }
+
+    &.is-on {
+        background: #f5f5f7;
+        color: #0b0b0e;
+    }
+}
+
+.fp-st-hero {
+    position: relative;
+    max-width: u(790);
+    margin-top: u(26);
+}
+
+.fp-st-hero__rank {
+    display: inline-block;
+    padding: 0 u(11);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--fp-ink-2);
+    font-size: u(15);
+    line-height: u(27);
+    font-weight: 600;
+
+    b {
+        color: #fff;
+        margin-right: u(3);
+    }
+}
+
+.fp-root .fp-st-hero__title {
+    margin: u(12) 0 0; /* no :where() reset on Chromium 47 */
+    color: #fff;
+    font-size: u(62);
+    line-height: 1.02;
+    font-weight: 900;
+    letter-spacing: -0.035em;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.fp-st-hero__meta {
+    display: flex;
+    margin-top: u(10);
+    color: var(--fp-ink-3);
+    font-size: u(17);
+    font-weight: 600;
+
+    > * {
+        margin-right: u(17);
+    }
+}
+
+.fp-st-star {
+    color: #fbbf24;
+}
+
+.fp-root .fp-st-hero__syn {
+    margin: u(12) 0 0;
+    max-width: u(579);
+    color: var(--fp-ink-3);
+    font-size: u(18);
+    line-height: 1.45;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.fp-st-hero__acts {
+    display: flex;
+    align-items: center;
+    margin-top: u(18);
+}
+
+.fp-root .fp-btn-play.fp-st-hero__btn {
+    background: #f5f5f7;
+    border-color: #f5f5f7;
+    color: #0b0b0e;
+}
+
+.fp-st-chip {
+    display: inline-flex;
+    align-items: center;
+    height: u(33);
+    margin-left: u(14);
+    padding: 0 u(14);
+    border-radius: 999px;
+    color: #fff;
+    font-size: u(16);
+    font-weight: 700;
+
+    svg {
+        width: u(17);
+        height: u(17);
+        margin-right: u(6);
+    }
+}
+
+.fp-st-chip--lib {
+    background: rgba(22, 101, 52, 0.92);
+}
+
+.fp-st-chip--dl {
+    background: rgba(124, 58, 237, 0.92);
+}
+
+.fp-st-rows {
+    position: relative;
+    margin-top: u(22);
+
+    > * + * {
+        margin-top: u(10);
+    }
+
+    .fp-card--poster {
+        width: u(152);
+    }
+
+    .fp-plate {
+        left: u(6);
+        right: u(6);
+        bottom: u(6);
+        padding: u(7) u(9);
+    }
+
+    .fp-plate__title {
+        font-size: u(15);
+        line-height: u(18);
+    }
+}
+
+.fp-st-row__head {
+    justify-content: flex-start;
+    align-items: baseline;
+}
+
+.fp-st-row__note {
+    margin-left: u(14);
+    color: var(--fp-muted);
+    font-size: u(15);
+}
+
+.fp-st-shell {
+    visibility: hidden;
+}
+
+.fp-st-more .fp-card__frame {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.fp-st-more__body {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0 u(12);
+    border: 2px solid rgba(255, 255, 255, 0.14);
+    border-radius: u(16);
+    text-align: center;
+}
+
+.fp-st-more__icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: u(58);
+    height: u(58);
+    margin-bottom: u(14);
+    border-radius: 50%;
+    color: #fff;
+}
+
+.fp-st-more__title {
+    color: #fff;
+    font-size: u(18);
+    font-weight: 800;
+}
+
+.fp-st-more__sub {
+    margin-top: u(5);
+    color: var(--fp-muted);
+    font-size: u(14);
+}
+
+.fp-st-error {
+    position: relative;
+    padding-top: u(32);
+    font-size: u(18);
+
+    p {
+        margin: 0 0 u(14);
+    }
+}
+
+/* each service tints its surroundings; the focus ring stays purple */
+$fp-st-accents: (
+    netflix: #e50914,
+    prime: #1aa3e8,
+    disney: #2f6bff,
+    max: #5b4bff,
+    apple: #c9cbd3,
+    paramount: #0a64ff,
+    globoplay: #ff4f2b,
+    crunchyroll: #f47521
+);
+
+@each $service, $accent in $fp-st-accents {
+    .fp-st--#{$service} {
+        .fp-st-svc.is-on::after,
+        .fp-st-more__icon {
+            background: $accent;
+        }
+
+        .fp-st-bd__glow {
+            background: radial-gradient(closest-side, $accent, transparent);
+        }
+    }
+}
+
+/* white on Apple's light grey would not read */
+.fp-st--apple .fp-st-more__icon {
+    color: #0b0b0e;
+}
+
 /* ---------- TV performance mode ----------
  * TV chips (Tizen, webOS, Fire TV) have weak GPUs: live blur, masks, filters and
  * large soft shadows are re-rendered on every focus move and scroll step, which is
@@ -3472,4 +3824,35 @@ $fp-ring: #8b5cf6;
 .fp-back {
     -webkit-touch-callout: none;
     user-select: none;
+}
+
+/* ---------- Streamings tab on TVs ----------
+   Dozens of cards: no shadow per card, nothing animates with the focus, and the title plate
+   shows only on the focused one. */
+html.layout-tv .fp-st {
+    .fp-row {
+        /* a Streamings row is shorter than the other pages' rows */
+        contain-intrinsic-size: auto u(295);
+    }
+
+    .fp-card:not(:focus) .fp-plate {
+        display: none;
+    }
+}
+
+.layout-tv .fp-root .fp-st {
+    .fp-card__frame,
+    .fp-btn-play,
+    .fp-st-svc,
+    .fp-st-kind__opt {
+        transition: none;
+    }
+
+    .fp-card__frame {
+        box-shadow: none;
+    }
+
+    .fp-card:focus .fp-card__frame {
+        box-shadow: 0 0 0 u(3) #8b5cf6;
+    }
 }

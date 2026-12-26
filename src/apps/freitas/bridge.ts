@@ -323,6 +323,7 @@ export function useGrab(type: MediaKind, tmdbId?: number) {
             }
             void qc.invalidateQueries({ queryKey: [ 'freitas', 'bridge', userId, 'state' ] });
             void qc.invalidateQueries({ queryKey: [ 'freitas', 'bridge', userId, 'discover' ] });
+            void qc.invalidateQueries({ queryKey: [ 'freitas', 'bridge', userId, 'streamings' ] });
             qc.removeQueries({ queryKey: [ 'freitas', 'bridge', userId, 'releases', type, tmdbId ] });
         }
     });

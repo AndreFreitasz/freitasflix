@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { SERVICES, navLibraries, parseStreamingsQuery, streamingsHref, updatedLabel } from './streamings';
+import {
+    SERVICES, emptyMessage, errorState, navLibraries, needsBridgeHelp, parseStreamingsQuery, streamingsHref, updatedLabel
+} from './streamings';
 
 const parse = (query: string) => parseStreamingsQuery(new URLSearchParams(query));
 const parseHref = (href: string) => parse(href.slice(href.indexOf('?') + 1));
@@ -107,5 +109,28 @@ describe('updatedLabel', () => {
     it('is empty without a valid date', () => {
         expect(updatedLabel(null, new Date())).toBe('');
         expect(updatedLabel('not a date', new Date())).toBe('');
+    });
+});
+
+describe('emptyMessage', () => {
+    it('names the service that has nothing', () => {
+        expect(emptyMessage('Crunchyroll')).toBe('Nada aqui em Crunchyroll agora.');
+    });
+});
+
+describe('errorState', () => {
+    it('offers to try again when the catalog cannot be loaded', () => {
+        expect(errorState(new Error('TMDB fora do ar')))
+            .toEqual({ message: 'Não deu para carregar agora.', retry: 'Tentar de novo' });
+    });
+});
+
+describe('needsBridgeHelp', () => {
+    it('explains the bridge setup when it cannot be reached or is outdated', () => {
+        expect([ { code: 0 }, { code: 404 } ].map(needsBridgeHelp)).toEqual([ true, true ]);
+    });
+
+    it('does not blame the bridge for other failures', () => {
+        expect([ { code: 502 }, new Error('x'), null ].map(needsBridgeHelp)).toEqual([ false, false, false ]);
     });
 });

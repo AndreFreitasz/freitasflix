@@ -63,3 +63,19 @@ export function updatedLabel(iso: string | null, now: Date): string {
     if (at.toDateString() === now.toDateString()) return `Atualizado hoje às ${time}`;
     return `Atualizado em ${pad(at.getDate())}/${pad(at.getMonth() + 1)} às ${time}`;
 }
+
+export function emptyMessage(label: string): string {
+    return `Nada aqui em ${label} agora.`;
+}
+
+/** What the page says when the catalog of a service cannot be loaded. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- every failure reads the same today
+export function errorState(_err: unknown): { message: string, retry: string } {
+    return { message: 'Não deu para carregar agora.', retry: 'Tentar de novo' };
+}
+
+/** The bridge is unreachable (code 0) or outdated (404): worth explaining how to set it up. */
+export function needsBridgeHelp(err: unknown): boolean {
+    const code = (err as { code?: number } | null)?.code;
+    return code === 0 || code === 404;
+}

@@ -8,6 +8,7 @@ export const ASYNC_USER_ROUTES: AsyncRoute[] = [
     { path: 'descobrir', type: AppType.Freitas },
     { path: 'catalogo', type: AppType.Freitas },
     { path: 'biblioteca', type: AppType.Freitas },
+    { path: 'streamings', type: AppType.Freitas },
     { path: 'homevideos', type: AppType.Modern },
     { path: 'livetv', type: AppType.Modern },
     { path: 'movies', type: AppType.Modern },

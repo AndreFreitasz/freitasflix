@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergePages, pickHero, shouldLoadMore, toLines, windowRange } from './windowing';
+import { mergePages, pickHero, rowMounted, shouldLoadMore, toLines, windowRange } from './windowing';
 
 describe('windowRange', () => {
     it('clamps the start at zero when the focus is near the top', () => {
@@ -66,5 +66,18 @@ describe('pickHero', () => {
 
     it('returns undefined when no item has a backdrop', () => {
         expect(pickHero([{ backdrop: '' }])).toBeUndefined();
+    });
+});
+
+describe('rowMounted', () => {
+    const mounted = (focusedRow: number) => Array.from({ length: 10 }, (_, i) => i)
+        .filter((i) => rowMounted(i, focusedRow, 10));
+
+    it('mounts the first three rows when the first one is focused', () => {
+        expect(mounted(0)).toEqual([0, 1, 2]);
+    });
+
+    it('mounts two rows either side of the focused one', () => {
+        expect(mounted(5)).toEqual([3, 4, 5, 6, 7]);
     });
 });

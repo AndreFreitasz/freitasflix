@@ -280,7 +280,7 @@ export function ensureVisible(el: HTMLElement, instant = false) {
     const doc = document.scrollingElement || document.documentElement;
     const current = window.pageYOffset;
     const maxScroll = Math.max(doc.scrollHeight, document.body.scrollHeight) - vh;
-    const next = leadScrollTop(box, current, { top: headerBottom, bottom: vh }, vh, maxScroll, focusMargins(vh), !!el.closest('.fp-hero'));
+    const next = leadScrollTop(box, current, { top: headerBottom, bottom: vh }, vh, maxScroll, focusMargins(vh), !!el.closest('.fp-hero, [data-scroll-top]'));
     if (next !== current) applyScroll(window, { top: next }, smooth);
 }
 

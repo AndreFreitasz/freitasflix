@@ -64,3 +64,9 @@ export function pickHero<T extends { backdrop: string }>(items: T[]): T | undefi
     }
     return undefined;
 }
+
+/** Streaming rows: cards are mounted only in the rows within two of the focused one. */
+export function rowMounted(index: number, focusedRow: number, count: number): boolean {
+    const range = windowRange(focusedRow, count, 2);
+    return index >= range.start && index <= range.end;
+}
