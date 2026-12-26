@@ -48,7 +48,8 @@ const ServiceBar: FC<ServiceBarProps> = ({ service, kind, onService, onKind }) =
         // after the page's own effects, so the remote's navigation remembers this focus
         const t = window.setTimeout(() => ref.current?.querySelector<HTMLElement>('.fp-st-svc.is-on')?.focus(), 0);
         return () => window.clearTimeout(t);
-    }, []); // once, when the page opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page opens: `restoring` turning false later must not steal the focus
+    }, []);
 
     return (
         <div className='fp-st-bar fp-pad' data-nav-group='' data-scroll-top='' ref={ref}>

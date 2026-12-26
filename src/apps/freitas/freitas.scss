@@ -3357,6 +3357,12 @@ html.layout-tv {
     font-size: u(14);
 }
 
+/* messages sit where the highlight's backdrop is: positioned, so they paint above it */
+.fp-st .fp-empty,
+.fp-st .fp-bridge-help {
+    position: relative;
+}
+
 .fp-st-error {
     position: relative;
     padding-top: u(32);
