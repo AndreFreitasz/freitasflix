@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Freitas+ multi-platform QA: simulates every screen the app runs on and checks it.
 
-    python3 scripts/qa/qa.py [--out qa-report] [--only nav,focus,font,phone,back]
+    python3 scripts/qa/qa.py [--out qa-report] [--only nav,focus,font,phone,back,streamings]
 
 Platforms
   tv          Samsung 2023+ (modern Chromium), 1920x1080 CSS px
@@ -20,6 +20,8 @@ Checks (each writes screenshots to the report folder)
   font    TV base font follows the screen height (Jellyfin player, subtitles, menus)
   phone   phone and desktop layouts: no sideways overflow
   back    e2e of the Voltar logic with a history that repeats the same title
+  streamings  the real Streamings page with a mocked bridge: arrows, windowing, Fire TV speed
+              (CPU throttle 4), errors, taps (streamings_check.py)
 
 Needs: Python playwright, Chrome (CHROME or /usr/bin/google-chrome), node packages
 (see deps.cjs). Exit code 1 when a check fails; report.json lists every result.
@@ -32,6 +34,8 @@ import sys
 import tempfile
 
 from playwright.sync_api import sync_playwright
+
+from streamings_check import streamings_checks
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '../..'))
@@ -243,7 +247,7 @@ def back_checks(browser, work, out):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', default=os.path.join(REPO, 'qa-report'))
-    ap.add_argument('--only', default='nav,focus,font,phone,back')
+    ap.add_argument('--only', default='nav,focus,font,phone,back,streamings')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     work = tempfile.mkdtemp(prefix='fp-qa-')
@@ -254,6 +258,8 @@ def main():
         for name, fn in (('nav', nav_checks), ('focus', focus_checks), ('font', font_checks), ('phone', phone_checks), ('back', back_checks)):
             if name in only:
                 fn(browser, work, a.out)
+        if 'streamings' in only:
+            streamings_checks(browser, work, a.out, sys.modules[__name__])
         browser.close()
     failed = [ r for r in results if not r['ok'] ]
     json.dump(results, open(os.path.join(a.out, 'report.json'), 'w'), indent=1, ensure_ascii=False)

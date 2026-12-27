@@ -1,0 +1,66 @@
+<!DOCTYPE html><html class="layout-tv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><link rel="stylesheet" href="CSS_FILE"><style>body{margin:0;background:#0b0b0e}.qa-btn{width:44px;height:44px;border-radius:50%;background:#334;border:0;color:#fff}</style></head><body><div id="qa-app"></div>
+<!--
+  Freitas+ "Streamings": the markup is not copied by hand. streamings-app.js bundles the real
+  route, components, header, page shell, TV navigation and Jellyfin focusManager
+  (see ../bundle-streamings.cjs), so it cannot drift from the JSX. This file is the mocked
+  bridge: 11 rows of 20 titles and a "Ver tudo" grid of 500, answered at once.
+  A check changes it by setting window.FP_SCENARIO before the page loads.
+-->
+<script>
+(function () {
+  var sc = window.FP_SCENARIO = window.FP_SCENARIO || {};
+  window.fpCalls = [];
+  var LONG = 'A Extraordinária e Interminável Crônica dos Últimos Guardiões do Reino Esquecido Além das Montanhas: O Retorno';
+  var WORD = 'Supercalifragilisticoexpialidociosamenteinconstitucionalissimamente';
+  function svg(w, h, hue, text) {
+    return 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '"><rect width="' + w + '" height="' + h + '" fill="hsl(' + hue + ',45%,32%)"/><text x="24" y="120" font-size="72" fill="white">' + text + '</text></svg>');
+  }
+  function item(id, kind) {
+    var n = id % 1000;
+    var state = n % 11 === 3 ? 'library' : n % 13 === 5 ? 'downloading' : 'none';
+    return { type: kind, tmdbId: id, title: n === 2 ? LONG : n === 4 ? WORD : 'Título ' + id, year: 2026, rating: 8.1, originalLanguage: 'en',
+      poster: n % 7 === 6 ? '' : svg(342, 513, id * 47 % 360, id), backdrop: svg(1280, 720, id * 31 % 360, ''),
+      overview: 'Um resumo de tamanho comum, com duas ou três linhas, sobre o título em destaque no serviço. '.repeat(3),
+      state: state, progress: 42, jellyfinId: state === 'library' ? 'jf' + id : undefined };
+  }
+  var GENRES = { tv: [ ['g10759', 'Ação e aventura'], ['g35', 'Comédia'], ['g18', 'Drama'], ['g80', 'Crime'], ['g10765', 'Ficção científica e fantasia'], ['g9648', 'Mistério'], ['g16', 'Animação'], ['g99', 'Documentário'] ],
+    movie: [ ['g28', 'Ação'], ['g35', 'Comédia'], ['g27', 'Terror'], ['g878', 'Ficção científica'], ['g18', 'Drama'], ['g10749', 'Romance'], ['g16', 'Animação'], ['g99', 'Documentário'] ] };
+  function home(service, kind) {
+    var list = [ ['trending', 'Em alta hoje'], ['new', 'Lançamentos'], ['popular', 'Mais populares'] ];
+    if (service !== 'crunchyroll') list = list.concat(GENRES[kind]);
+    var sections = list.map(function (s, r) {
+      var items = [];
+      for (var i = 1; i <= 20; i++) items.push(item(r * 1000 + i, kind));
+      return { id: s[0], title: s[1], items: items };
+    });
+    if (sc.heroLong) sections[0].items[0].title = LONG;
+    if (sc.noBackdrop) sections[0].items.forEach(function (i) { i.backdrop = ''; });
+    return { service: { key: service }, kind: kind, updatedAt: new Date().toISOString(), sections: sc.empty ? [] : sections };
+  }
+  window.fetch = function (url) {
+    var u = new URL(url);
+    var path = u.pathname.slice(u.pathname.indexOf('/api/'));
+    window.fpCalls.push(path + u.search);
+    return new Promise(function (resolve, reject) {
+      setTimeout(function () {
+        function res(status, body) { resolve({ ok: status < 400, status: status, json: function () { return Promise.resolve(body); } }); }
+        var p = path.split('/');
+        if (path === '/api/me') return res(200, { name: 'qa', canDownload: true, services: { movies: true, series: true } });
+        if (p[2] !== 'streamings') return res(404, { error: 'não encontrado' });
+        if (sc.offline) return reject(new TypeError('offline'));
+        if (sc.error) return res(502, { error: 'TMDB indisponível' });
+        if (p.length === 5) return res(200, home(p[3], p[4]));
+        var page = Number(u.searchParams.get('page'));
+        if (sc.fail && sc.fail[page]) return res(502, { error: 'TMDB indisponível' });
+        if (sc.empty) return res(200, { items: [], page: 1, totalPages: 1 });
+        var total = sc.pages || 25, items = [], off = u.searchParams.get('sort') === 'rating' ? 50000 : 0;
+        // the last title of a page shows up again on the next one, as TMDB pages shift
+        if (page > 1) items.push(item(off + (page - 1) * 20, p[4]));
+        for (var i = 1; i <= 20; i++) items.push(item(off + (page - 1) * 20 + i, p[4]));
+        res(200, { items: items, page: page, totalPages: total });
+      }, sc.delay || 0);
+    });
+  };
+})();
+</script>
+<script src="streamings-app.js"></script></body></html>
