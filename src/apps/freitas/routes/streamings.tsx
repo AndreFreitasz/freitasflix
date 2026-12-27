@@ -22,7 +22,7 @@ const Streamings: FC = () => {
     const navigate = useNavigate();
     const { service, kind, section, sort } = parseStreamingsQuery(params);
     const label = SERVICES.find(s => s.key === service)?.label || '';
-    const { data, isPending, error, refetch } = useStreamingHome(service, kind);
+    const { data, isPending, error, refetch } = useStreamingHome(service, kind, !section);
     const mainRef = useRef<HTMLElement>(null);
     // only the rows around this one have cards; kept so "Voltar" finds the card again
     const [ focusedRow, setFocusedRow ] = usePageState<number>('row', 0);

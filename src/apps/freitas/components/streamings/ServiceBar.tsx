@@ -20,7 +20,7 @@ interface OptionProps<T> {
 }
 
 /** A button that picks on OK / click only: moving the focus over it changes nothing. */
-function Option<T extends string>({ value, label, active, className, fkey, onPick }: OptionProps<T>) {
+function Option<T extends string>({ value, label, active, className, fkey, onPick }: Readonly<OptionProps<T>>) {
     const onClick = useCallback(() => onPick(value), [ onPick, value ]);
     return (
         <button type='button' className={active ? `${className} is-on` : className} aria-pressed={active} data-fkey={fkey} onClick={onClick}>

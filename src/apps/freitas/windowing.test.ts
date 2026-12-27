@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { gridView, lineFromScroll, mergePages, pickHero, rowMounted, shouldLoadMore, toLines, wantsNextPage, windowRange } from './windowing';
+import { describe, expect, it, vi } from 'vitest';
+import {
+    gridView, initialCards, lineFromScroll, mergePages, pickHero, rowMounted, shouldLoadMore, toLines, wantsNextPage, whenIdle, windowRange
+} from './windowing';
 
 describe('windowRange', () => {
     it('clamps the start at zero when the focus is near the top', () => {
@@ -52,7 +54,7 @@ describe('mergePages', () => {
     it('keeps the first occurrence of a title that appears on two pages', () => {
         const merged = mergePages([
             [{ tmdbId: 1 }, { tmdbId: 2 }],
-            [{ tmdbId: 2 }, { tmdbId: 3 }],
+            [{ tmdbId: 2 }, { tmdbId: 3 }]
         ]);
         expect(merged.map((item) => item.tmdbId)).toEqual([1, 2, 3]);
     });
@@ -154,5 +156,45 @@ describe('lineFromScroll', () => {
 
     it('gives the first line while the height or the list is not there yet', () => {
         expect([ lineFromScroll(1450, 500, 0, 10), lineFromScroll(1450, 500, 300, 0) ]).toEqual([ 0, 0 ]);
+    });
+});
+
+describe('initialCards', () => {
+    it('mounts only the first 8 cards of a row that has just entered the window', () => {
+        expect(initialCards(20, false)).toBe(8);
+    });
+
+    it('mounts every card once the row was filled', () => {
+        expect(initialCards(20, true)).toBe(20);
+    });
+
+    it('mounts a short row whole from the start', () => {
+        expect([ initialCards(5, false), initialCards(8, false), initialCards(0, false) ]).toEqual([ 5, 8, 0 ]);
+    });
+});
+
+describe('whenIdle', () => {
+    it('waits for an idle period when the engine has one, and can cancel it', () => {
+        const host = {
+            requestIdleCallback: vi.fn(() => 7),
+            cancelIdleCallback: vi.fn(),
+            setTimeout: vi.fn(() => 1),
+            clearTimeout: vi.fn()
+        };
+        const run = vi.fn();
+        const cancel = whenIdle(run, host);
+        expect(host.requestIdleCallback).toHaveBeenCalledWith(run, { timeout: 500 });
+        expect(host.setTimeout).not.toHaveBeenCalled();
+        cancel();
+        expect(host.cancelIdleCallback).toHaveBeenCalledWith(7);
+    });
+
+    it('uses a 50 ms timer on engines without idle callbacks (Chromium 47), and can cancel it', () => {
+        const host = { setTimeout: vi.fn(() => 3), clearTimeout: vi.fn() };
+        const run = vi.fn();
+        const cancel = whenIdle(run, host);
+        expect(host.setTimeout).toHaveBeenCalledWith(run, 50);
+        cancel();
+        expect(host.clearTimeout).toHaveBeenCalledWith(3);
     });
 });

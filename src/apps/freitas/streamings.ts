@@ -48,9 +48,14 @@ export function streamingsHref(q: { service: string, kind: StreamingsKind, secti
     return `#/streamings?${params.toString()}`;
 }
 
-/** Library tabs of the header: with the bridge, the Streamings tab takes the place of the anime one. */
-export function navLibraries<T extends { Name?: string | null }>(views: T[], hasBridge: boolean): T[] {
-    return hasBridge ? views.filter(view => !/anime/i.test(view.Name || '')) : views;
+/**
+ * Library tabs of the header: with the bridge, the Streamings tab takes the place of the anime one.
+ * Only a movie or series library loses its tab: those are the ones Início still leads to.
+ */
+export function navLibraries<T extends { Name?: string | null, CollectionType?: string | null }>(views: T[], hasBridge: boolean): T[] {
+    if (!hasBridge) return views;
+    return views.filter(view => !(/anime/i.test(view.Name || '')
+        && (view.CollectionType === 'movies' || view.CollectionType === 'tvshows')));
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');

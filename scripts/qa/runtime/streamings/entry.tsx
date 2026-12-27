@@ -1,10 +1,13 @@
 // QA entry of the Streamings fixture: the real route under a real HashRouter and query client.
+// Bundled by bundle-streamings.cjs, not by the app: it resolves `components/*` to src/.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+// eslint-disable-next-line import/no-unresolved -- resolved by bundle-streamings.cjs
 import focusManager from 'components/focusManager';
+// eslint-disable-next-line import/no-unresolved -- resolved by bundle-streamings.cjs
 import layoutManager from 'components/layoutManager';
 
 import Streamings from '../../../../src/apps/freitas/routes/streamings';
@@ -17,14 +20,16 @@ const client = new QueryClient({ defaultOptions: { queries: { gcTime: 86400000, 
 // what keyboardNavigation + inputManager do with the arrows the Freitas+ navigation leaves alone
 window.addEventListener('keydown', e => {
     if (e.defaultPrevented || !layoutManager.tv) return;
-    const move = { ArrowLeft: 'moveLeft', ArrowRight: 'moveRight', ArrowUp: 'moveUp', ArrowDown: 'moveDown' }[e.key];
+    const moves: Record<string, 'moveLeft' | 'moveRight' | 'moveUp' | 'moveDown'> = { ArrowLeft: 'moveLeft', ArrowRight: 'moveRight', ArrowUp: 'moveUp', ArrowDown: 'moveDown' };
+    const move = moves[e.key];
     if (!move) return;
     e.preventDefault();
-    (window as any).fpNative = ((window as any).fpNative || 0) + 1;
+    const qa = window as unknown as { fpNative?: number };
+    qa.fpNative = (qa.fpNative || 0) + 1;
     focusManager[move](document.activeElement);
 });
 
-if (!location.hash) location.replace('#/streamings?s=netflix&k=tv');
+if (!window.location.hash) window.location.replace('#/streamings?s=netflix&k=tv');
 
 createRoot(document.getElementById('qa-app')!).render(
     <QueryClientProvider client={client}>

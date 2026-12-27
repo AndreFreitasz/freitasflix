@@ -399,6 +399,64 @@ def speed(q, browser, work, out):
     d.close()
 
 
+def requests(q, browser, work, out):
+    """What the page asks the bridge for."""
+    for platform in ('tv', 'tv-legacy'):
+        # grid opened directly: the rows of the service are not needed for it
+        bad = Bad()
+        d = Page(q, browser, work, out, platform, hash_='#/streamings?s=netflix&k=tv&ver=g18')
+        d.wait(600)
+        calls = d.pg.evaluate('fpCalls')
+        rows = [c for c in calls if c.split('?')[0].endswith('/api/streamings/netflix/tv')]
+        title = d.pg.evaluate("document.querySelector('.fp-st-ghead__title').textContent")
+        bad.expect(not rows and title == 'Drama', 'title "%s", asked %s' % (title, calls))
+        report(q, '%s grid opened directly does not fetch the rows' % platform, bad, d)
+        d.close()
+
+        # back to the app half an hour later: the pages on screen stay as they are
+        bad = Bad()
+        d = Page(q, browser, work, out, platform)
+        open_grid(d)
+        s = d.press('ArrowDown', 6, pause=200)
+        d.wait(500)
+        calls = d.pg.evaluate('fpCalls.length')
+        d.pg.evaluate("""() => { const now = Date.now; Date.now = () => now() + 31 * 60000;
+            window.dispatchEvent(new Event('visibilitychange'));
+            window.dispatchEvent(new Event('offline')); window.dispatchEvent(new Event('online')); }""")
+        d.wait(900)
+        more = d.pg.evaluate("n => fpCalls.slice(n).filter(c => c.startsWith('/api/streamings'))", calls)
+        after = d.state()
+        bad.expect(s['line'] >= 3 and not more, 'line %s, refetched %s' % (s['line'], more))
+        bad.expect(after['key'] == s['key'], 'focus moved from %s to %s' % (s['key'], after['key']))
+        report(q, '%s grid: coming back to the app does not refetch the pages' % platform, bad, d)
+        d.close()
+
+    # rows: the idle fill never comes (held key, busy stick), so only the focus can complete a row
+    bad = Bad()
+    d = Page(q, browser, work, out, 'tv')
+    d.wait(600)
+    d.pg.evaluate('window.requestIdleCallback = () => 0')
+    d.press('ArrowDown', 3, pause=200)  # highlight, rows 0 and 1: row 3 comes into the window
+    n = d.pg.evaluate("document.querySelectorAll('.fp-st-row[data-row=\\'3\\'] a.fp-card').length")
+    bad.expect(n == 8, 'row 3 entered the window with %d cards, expected 8' % n)
+    s = d.press('ArrowDown', 2, pause=200)
+    s = d.press('ArrowRight', 14)
+    before = s
+    bad.expect(s['row'] == 3 and s['col'] is None and s['tag'] == 'A', 'row %s, focus %s' % (s['row'], s['key']))
+    s = d.press('ArrowRight', 8)
+    bad.expect(s['key'] == 'seeall' and s['row'] == 3, 'Right ends on %s row %s, not "Ver tudo"' % (s['key'], s['row']))
+    d.press('ArrowLeft', 6)
+    before = d.state()
+    d.press('Enter', pause=300)
+    d.pg.evaluate('history.back()')
+    d.wait(900)
+    s = d.state()
+    bad.expect((s['key'], s['row']) == (before['key'], before['row']), 'left %s row %s, came back on %s row %s' % (before['key'], before['row'], s['key'], s['row']))
+    bad.seen(s, 'back')
+    report(q, 'tv rows: 8 cards first, the focus completes the row, Voltar finds a card past the 8th', bad, d)
+    d.close()
+
+
 def edges(q, browser, work, out):
     for platform in ('tv', 'tv-legacy'):
         # empty service
@@ -688,7 +746,7 @@ def streamings_checks(browser, work, out, q):
     subprocess.run(['node', os.path.join(HERE, 'bundle-streamings.cjs'), os.path.join(work, 'streamings-app.js')], check=True, cwd=REPO)
     steps = [('rows-' + p, lambda p=p: rows_nav(q, browser, work, out, p)) for p in TV]
     steps += [('grid-' + p, lambda p=p: grid_nav(q, browser, work, out, p)) for p in TV]
-    steps += [('looks', lambda: looks(q, browser, work, out)), ('edges', lambda: edges(q, browser, work, out)),
+    steps += [('looks', lambda: looks(q, browser, work, out)), ('requests', lambda: requests(q, browser, work, out)), ('edges', lambda: edges(q, browser, work, out)),
               ('sofa', lambda: sofa(q, browser, work, out)), ('touch', lambda: touch(q, browser, work, out)), ('speed', lambda: speed(q, browser, work, out))]
     for name, step in steps:
         try:

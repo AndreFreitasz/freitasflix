@@ -105,7 +105,7 @@ const StreamGrid: FC<StreamGridProps> = ({ service, label, kind, section, sort, 
         if (lineHeight) return;
         const height = ref.current?.querySelector<HTMLElement>('.fp-st-line[data-full]')?.offsetHeight;
         if (height) setLineHeight(height);
-    });
+    }, [ lineHeight, lineCount, view.start ]);
 
     // TV: open on the first card ("Voltar" until it arrives), unless "Voltar" is putting the focus back
     const restoring = useIsRestoring();

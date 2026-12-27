@@ -50,4 +50,7 @@ dep('esbuild').build({
     entryPoints: [ path.join(__dirname, 'runtime/streamings/entry.tsx') ],
     bundle: true, outfile: path.resolve(process.argv[2]), format: 'iife', target: 'chrome58', jsx: 'automatic', minify: true,
     define: { 'process.env.NODE_ENV': '"production"' }, nodePaths, plugins: [ plugin ], logLevel: 'error', absWorkingDir: repo, tsconfigRaw: '{}'
-}).catch(e => { console.error(e.message); process.exit(1); });
+}).catch(e => {
+    console.error(e.message);
+    process.exit(1);
+});

@@ -3107,6 +3107,7 @@ html.layout-tv {
     flex: 1 1 auto;
     flex-wrap: wrap;
     align-items: center;
+
     /* the first name lines up with the page's edge */
     margin-left: u(-15);
 }
@@ -3215,7 +3216,7 @@ html.layout-tv {
     font-size: u(17);
     font-weight: 600;
 
-    > * {
+    > span {
         margin-right: u(17);
     }
 }
@@ -3278,7 +3279,7 @@ html.layout-tv {
     position: relative;
     margin-top: u(22);
 
-    > * + * {
+    > section + section {
         margin-top: u(10);
     }
 
@@ -3367,10 +3368,10 @@ html.layout-tv {
     position: relative;
     padding-top: u(32);
     font-size: u(18);
+}
 
-    p {
-        margin: 0 0 u(14);
-    }
+.fp-root .fp-st-error p {
+    margin: 0 0 u(14);
 }
 
 /* "Ver tudo" grid */
@@ -3450,16 +3451,6 @@ html.layout-tv {
     padding-top: u(10);
     padding-bottom: u(10);
 
-    > .fp-card {
-        flex: none;
-        width: calc((100% - #{u(98)}) / 8);
-        margin-right: u(14);
-
-        &:nth-child(8) {
-            margin-right: 0;
-        }
-    }
-
     .fp-plate {
         left: u(6);
         right: u(6);
@@ -3470,6 +3461,16 @@ html.layout-tv {
     .fp-plate__title {
         font-size: u(15);
         line-height: u(18);
+    }
+}
+
+.fp-root .fp-st-line > .fp-card {
+    flex: none;
+    width: calc((100% - #{u(98)}) / 8);
+    margin-right: u(14);
+
+    &:nth-child(8) {
+        margin-right: 0;
     }
 }
 
@@ -3973,7 +3974,7 @@ html.layout-tv .fp-st {
 }
 
 .layout-tv .fp-root .fp-st {
-    .fp-card__frame,
+    .fp-card .fp-card__frame,
     .fp-btn-play,
     .fp-st-svc,
     .fp-st-kind__opt,
@@ -3981,7 +3982,7 @@ html.layout-tv .fp-st {
         transition: none;
     }
 
-    .fp-card__frame {
+    .fp-card .fp-card__frame {
         box-shadow: none;
     }
 

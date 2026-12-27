@@ -380,26 +380,14 @@ export function useStreaming(kind: StreamingKind | undefined) {
     });
 }
 
-/** The services of the Streamings tab, with their logos. */
-export function useStreamingServices() {
-    const { api, userId, enabled } = useBridgeCtx();
-    return useQuery({
-        queryKey: [ 'freitas', 'bridge', userId, 'streamings', 'services' ],
-        queryFn: ({ signal }) => bridgeFetch<{ services: StreamingService[] }>(api!, '/api/streamings', {}, signal),
-        enabled,
-        retry: 1,
-        staleTime: 30 * 60 * 1000
-    });
-}
-
-/** Rows of one service: the bridge's daily snapshot. */
-export function useStreamingHome(service: string, kind: MediaKind) {
+/** Rows of one service: the bridge's daily snapshot. With `wanted` false, only what is cached. */
+export function useStreamingHome(service: string, kind: MediaKind, wanted = true) {
     const { api, userId, enabled } = useBridgeCtx();
     return useQuery({
         queryKey: [ 'freitas', 'bridge', userId, 'streamings', service, kind ],
         queryFn: ({ signal }) => bridgeFetch<{ service: StreamingService, kind: MediaKind, updatedAt: string | null, sections: StreamingSection[] }>(
             api!, `/api/streamings/${service}/${kind}`, {}, signal),
-        enabled,
+        enabled: enabled && wanted,
         retry: 1,
         staleTime: 30 * 60 * 1000
     });
@@ -408,15 +396,20 @@ export function useStreamingHome(service: string, kind: MediaKind) {
 /** "Ver tudo" of one section, loaded page by page; idle without a section. */
 export function useStreamingGrid(service: string, kind: MediaKind, section: string | undefined, sort: StreamingsSort) {
     const { api, userId, enabled } = useBridgeCtx();
+    const order = sort ? `&sort=${sort}` : '';
     return useInfiniteQuery({
         queryKey: [ 'freitas', 'bridge', userId, 'streamings', service, kind, section, sort ],
         queryFn: ({ pageParam, signal }) => bridgeFetch<{ items: CatalogItem[], page: number, totalPages: number }>(
-            api!, `/api/streamings/${service}/${kind}/${section}?page=${pageParam}${sort ? `&sort=${sort}` : ''}`, {}, signal),
+            api!, `/api/streamings/${service}/${kind}/${section}?page=${pageParam}${order}`, {}, signal),
         initialPageParam: 1,
         getNextPageParam: last => (last.page < last.totalPages ? last.page + 1 : undefined),
         enabled: enabled && !!section,
         retry: 1,
-        staleTime: 30 * 60 * 1000
+        staleTime: 30 * 60 * 1000,
+        // coming back to the TV app would refetch every loaded page one by one: titles
+        // shift lines and the focused card unmounts
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false
     });
 }
 

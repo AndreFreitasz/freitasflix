@@ -45,10 +45,8 @@ export function shouldLoadMore(focusLine: number, loadedLines: number, threshold
 export function mergePages<T extends { tmdbId: number }>(pages: T[][]): T[] {
     const seen: Record<number, boolean> = {};
     const merged: T[] = [];
-    for (let p = 0; p < pages.length; p++) {
-        const page = pages[p];
-        for (let i = 0; i < page.length; i++) {
-            const item = page[i];
+    for (const page of pages) {
+        for (const item of page) {
             if (seen[item.tmdbId]) continue;
             seen[item.tmdbId] = true;
             merged.push(item);
@@ -59,8 +57,8 @@ export function mergePages<T extends { tmdbId: number }>(pages: T[][]): T[] {
 
 /** First item with a non-empty backdrop, or undefined when none has one. */
 export function pickHero<T extends { backdrop: string }>(items: T[]): T | undefined {
-    for (let i = 0; i < items.length; i++) {
-        if (items[i].backdrop) return items[i];
+    for (const item of items) {
+        if (item.backdrop) return item;
     }
     return undefined;
 }
@@ -69,6 +67,33 @@ export function pickHero<T extends { backdrop: string }>(items: T[]): T | undefi
 export function rowMounted(index: number, focusedRow: number, count: number): boolean {
     const range = windowRange(focusedRow, count, 2);
     return index >= range.start && index <= range.end;
+}
+
+/** Cards a streaming row mounts as it enters the window: a screenful. */
+const FIRST_CARDS = 8;
+
+/** How many of a row's cards to mount now; the others come once the browser is idle. */
+export function initialCards(total: number, rowIsIdleFilled: boolean): number {
+    return rowIsIdleFilled ? total : Math.min(total, FIRST_CARDS);
+}
+
+/** The timers `whenIdle` needs: `window`, or a stand-in. */
+export interface IdleHost {
+    requestIdleCallback?: (run: () => void, options: { timeout: number }) => number
+    cancelIdleCallback?: (handle: number) => void
+    setTimeout: (run: () => void, ms: number) => number
+    clearTimeout: (handle: number) => void
+}
+
+/** Runs `run` when the browser is idle (soon after, on old engines). Returns the cancel. */
+export function whenIdle(run: () => void, host: IdleHost): () => void {
+    if (host.requestIdleCallback) {
+        // the timeout keeps a held key from starving it
+        const handle = host.requestIdleCallback(run, { timeout: 500 });
+        return () => host.cancelIdleCallback?.(handle);
+    }
+    const timer = host.setTimeout(run, 50);
+    return () => host.clearTimeout(timer);
 }
 
 export interface GridView<T> {

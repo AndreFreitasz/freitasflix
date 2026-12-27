@@ -72,18 +72,27 @@ describe('streamingsHref', () => {
 });
 
 describe('navLibraries', () => {
-    const views = [ { Name: 'Filmes' }, { Name: 'Animes' } ];
+    const films = { Name: 'Filmes', CollectionType: 'movies' };
+    const animes = (CollectionType?: string | null) => ({ Name: 'Animes', CollectionType });
 
-    it('drops the anime library when the bridge is there', () => {
-        expect(navLibraries(views, true)).toEqual([ { Name: 'Filmes' } ]);
+    it('drops an anime library that Início lists (movies or series)', () => {
+        expect(navLibraries([ films, animes('tvshows') ], true)).toEqual([ films ]);
+        expect(navLibraries([ films, animes('movies') ], true)).toEqual([ films ]);
+    });
+
+    it('keeps the tab of an anime library that Início does not list', () => {
+        const views = [ { Name: 'Animes' }, animes(null), animes('mixed'), animes('homevideos') ];
+        expect(navLibraries(views, true)).toEqual(views);
     });
 
     it('keeps every library without the bridge', () => {
+        const views = [ films, animes('tvshows') ];
         expect(navLibraries(views, false)).toEqual(views);
     });
 
     it('keeps libraries without a name', () => {
-        expect(navLibraries([ { Name: null }, {} ], true)).toEqual([ { Name: null }, {} ]);
+        const views = [ { Name: null, CollectionType: 'tvshows' }, {} ];
+        expect(navLibraries(views, true)).toEqual(views);
     });
 });
 
