@@ -30,7 +30,8 @@ interface StreamHeroProps {
 
 /** Highlight of "Em alta hoje"; its backdrop is drawn by the page, behind the service bar. */
 const StreamHero: FC<StreamHeroProps> = ({ item, kind, first }) => (
-    <section className='fp-st-hero fp-pad' aria-label={item.title} data-scroll-top=''>
+    // its own remote row: ← → stay on the button instead of jumping to the service bar above
+    <section className='fp-st-hero fp-pad' aria-label={item.title} data-nav-group='' data-scroll-top=''>
         <span className='fp-st-hero__rank'>
             {first ? <><b>Nº 1</b> hoje em {kind === 'tv' ? 'séries' : 'filmes'}</> : 'Em alta hoje'}
         </span>
