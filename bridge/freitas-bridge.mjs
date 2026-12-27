@@ -457,13 +457,13 @@ const STREAMINGS_REFRESH_HOUR = 4;
 const STREAMINGS_UNAVAILABLE = 'Não deu para buscar no TMDB agora.';
 
 /**
- * One page of a section, straight from TMDB. Page 1 feeds the daily snapshot, so it must not
- * come from a day-old cache entry; the following pages can be kept for a day.
+ * One page of a section, straight from TMDB. Page 1 in the section's own order feeds the daily
+ * snapshot, so it must not come from a day-old cache entry; other pages can be kept for a day.
  */
 export async function fetchStreamingsPage(service, kind, section, sort, page) {
     const provider = (await providerIds(kind)).get(service);
     const params = { ...sectionParams(service, kind, section, sort, provider.id, Date.now()), page };
-    const ttl = page === 1 ? 10 * 60000 : DAY;
+    const ttl = page === 1 && !sort ? 10 * 60000 : DAY;
     const body = await tmdbLimit(() => tmdb(`/discover/${kind}`, params, ttl));
     const seen = new Set();
     const items = [];
@@ -656,14 +656,9 @@ export function startStreamings() {
     setInterval(tick, 10 * 60 * 1000);
 }
 
-/** A service as the tab shows it: our label and the logo TMDB has for it. */
-async function streamingsServices() {
-    const [ movie, tv ] = await Promise.all(STREAMINGS_KINDS.map(providerIds));
-    return STREAMINGS_SERVICES.map(key => ({
-        key,
-        name: STREAMINGS_LABELS[key] || tv.get(key).name,
-        logo: movie.get(key).logo || tv.get(key).logo
-    }));
+/** A service as the rows name it; no TMDB lookup, so the snapshot answers even with TMDB slow. */
+function streamingsService(key) {
+    return { key, name: STREAMINGS_LABELS[key] || PROVIDERS.find(p => p.key === key).name, logo: '' };
 }
 
 // the library state is added per request; titles on a streaming service are out digitally
@@ -683,9 +678,9 @@ async function streamingsRoute(user, service, kind, section, query) {
 
     if (!store.home(service, kind).updatedAt) await store.fill(service, kind);
     const home = streamingsHomeResponse(store, service, kind);
-    const [ services, ctx ] = await Promise.all([ streamingsServices(), stateContext(user) ]);
+    const ctx = await stateContext(user);
     const sections = await Promise.all(home.sections.map(async s => ({ ...s, items: await decorate(user, onStreaming(s.items), ctx) })));
-    return { service: services.find(x => x.key === service), kind, updatedAt: home.updatedAt, sections };
+    return { service: streamingsService(service), kind, updatedAt: home.updatedAt, sections };
 }
 
 
@@ -2309,7 +2304,6 @@ async function route(req, url) {
 
     if (p === '/api/search') return search(user, url.searchParams.get('q') || '');
 
-    if (p === '/api/streamings') return { services: await streamingsServices() };
 
     let m = p.match(/^\/api\/streamings\/([^/]+)\/([^/]+)(?:\/([^/]+))?$/);
     if (m) return streamingsRoute(user, m[1], m[2], m[3], url.searchParams);

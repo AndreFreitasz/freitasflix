@@ -775,6 +775,30 @@ describe('fetchStreamingsPage', () => {
         const cr = await fetchStreamingsPage('crunchyroll', 'tv', 'popular', '', 3);
         expect(cr.items.map(i => i.tmdbId)).toEqual([ 1, 3, 4 ]);
     });
+
+    it('keeps only page 1 in the section order short-lived, as it feeds the daily snapshot', async () => {
+        vi.useFakeTimers({ toFake: [ 'Date' ], now: new Date(2026, 11, 26, 12, 0) });
+        try {
+            const fetch = vi.fn(async url => jsonResponse(String(url).includes('/watch/providers/') ?
+                { results: [] } :
+                { total_pages: 3, results: [ raw(1) ] }));
+            vi.stubGlobal('fetch', fetch);
+            const discovers = () => fetch.mock.calls.filter(c => String(c[0]).includes('/discover/')).length;
+            const ask = async () => {
+                await fetchStreamingsPage('globoplay', 'movie', 'popular', 'rating', 1);
+                await fetchStreamingsPage('globoplay', 'movie', 'popular', '', 2);
+                await fetchStreamingsPage('globoplay', 'movie', 'popular', '', 1);
+            };
+            await ask();
+            expect(discovers()).toBe(3);
+            vi.setSystemTime(new Date(2026, 11, 26, 12, 11));
+            await ask();
+            // sorted page 1 and page 2 are still cached; plain page 1 is fetched again
+            expect(discovers()).toBe(4);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });
 
 describe('streamings routes', () => {
@@ -814,22 +838,19 @@ describe('streamings routes', () => {
     };
 
     // one test: the bridge keeps one store and one TMDB cache for the whole process
-    it('serves services, rows and grid pages to logged-in users', async () => {
-        expect((await get('/api/streamings', '')).status).toBe(401);
+    it('serves rows and grid pages to logged-in users', async () => {
+        expect((await get('/api/streamings/max/tv', '')).status).toBe(401);
 
         tmdbUp = false;
         const down = await get('/api/streamings/apple/movie');
         expect(down).toEqual({ status: 502, body: { error: 'Não deu para buscar no TMDB agora.' } });
         tmdbUp = true;
 
-        const list = await get('/api/streamings');
-        expect(list.body.services.map(s => s.key)).toEqual(STREAMINGS_SERVICES);
-        expect(list.body.services[3]).toMatchObject({ key: 'max', name: 'HBO Max' });
-        expect(list.body.services[3].logo).toContain('/l.jpg');
-
         const home = await get('/api/streamings/max/tv');
         expect(home.status).toBe(200);
         expect(home.body).toMatchObject({ service: { key: 'max', name: 'HBO Max' }, kind: 'tv' });
+        // no list of services any more: the client has its own
+        expect((await get('/api/streamings')).status).toBe(404);
         expect(home.body.updatedAt).toEqual(expect.any(String));
         expect(home.body.sections[0].items[0]).toMatchObject({ tmdbId: 7, state: expect.any(String) });
         // the library state is per request, never kept in the snapshot
@@ -842,6 +863,26 @@ describe('streamings routes', () => {
 
         for (const p of [ '/api/streamings/hulu/tv', '/api/streamings/max/anime', '/api/streamings/max/tv/nope', '/api/streamings/hulu/tv/popular' ]) {
             expect((await get(p)).status).toBe(404);
+        }
+    });
+
+    it('answers the rows from the snapshot when the providers lookup hangs', async () => {
+        const region = config.region;
+        try {
+            config.region = 'AA';
+            expect((await get('/api/streamings/paramount/tv')).status).toBe(200);
+            // another region: a providers list the bridge has not cached yet, and it never comes
+            config.region = 'BB';
+            const answering = globalThis.fetch;
+            vi.stubGlobal('fetch', vi.fn((url, init) => String(url).includes('/watch/providers/') ?
+                new Promise(() => {}) :
+                answering(url, init)));
+            const res = await realFetch(base + '/api/streamings/paramount/tv', { headers: { 'X-Emby-Token': 'tok' }, signal: AbortSignal.timeout(2000) });
+            expect(res.status).toBe(200);
+            expect((await res.json()).service).toEqual({ key: 'paramount', name: 'Paramount+', logo: '' });
+        } finally {
+            config.region = region;
+            server.closeAllConnections();
         }
     });
 });

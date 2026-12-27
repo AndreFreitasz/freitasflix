@@ -49,7 +49,7 @@ These would make the work a failure even if it technically works:
    - Around 04:00, and on start, the bridge builds every service × kind × section and keeps it in memory, with a JSON copy on disk so a restart serves at once.
    - "Em alta hoje" uses TMDB discover with the provider, sorted by popularity, with no vote minimum, limited to the last 90 days for series and 180 days for movies; it can be merged with `/trending/{type}/day` items that are on the provider.
    - Client endpoints:
-     - `/api/streamings` for the services and their sections, the first 20 of each;
+     - `/api/streamings/:service/:kind` for the sections of a service, the first 20 of each;
      - `/api/streamings/:service/:kind/:section?page=` for the grid.
 2. **Query TMDB on demand with a 6 h cache**, as the rows do today. Simpler, but the first open after expiry is slow on the TV. Rejected.
 3. **Client-side TMDB.** It would expose the key. Rejected.
